@@ -1,0 +1,9 @@
+# NetAuditor has NO Python package dependencies — it runs on the Python 3
+# standard library only (http.server, sqlite3, socket, xml). This keeps it
+# light on a Raspberry Pi Zero 2 W.
+#
+# System packages (installed by scripts/install.sh):
+#   nmap        - scan engine
+#   arp-scan    - faster local discovery (optional, nmap is enough)
+#   chromium    - kiosk browser for the on-device screen
+#   curl        - used by the kiosk launcher to wait for the backend

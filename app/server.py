@@ -1,0 +1,133 @@
+"""Standard-library HTTP server: serves the touch web UI and the JSON API.
+
+Bound to 0.0.0.0 so the same interface is reachable from the device's own
+screen (kiosk) and from any browser on the LAN by http://<device-ip>:<port>.
+"""
+
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+from . import __version__, db, netinfo, scanner
+
+WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
+
+_CTYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "NetAuditor"
+
+    def log_message(self, *args):  # keep the console quiet
+        pass
+
+    # -- helpers -------------------------------------------------------------
+
+    def _send_json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path):
+        ext = os.path.splitext(path)[1].lower()
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except FileNotFoundError:
+            self._send_json({"error": "not found"}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", _CTYPES.get(ext, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if not length:
+            return {}
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return {}
+
+    # -- routing -------------------------------------------------------------
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/" or path == "/index.html":
+            self._send_file(os.path.join(WEB_DIR, "index.html"))
+            return
+        if path.startswith("/api/"):
+            self._api_get(path)
+            return
+        # static files under web/, path-traversal safe
+        rel = path.lstrip("/")
+        full = os.path.normpath(os.path.join(WEB_DIR, rel))
+        if full.startswith(os.path.abspath(WEB_DIR)) and os.path.isfile(full):
+            self._send_file(full)
+        else:
+            self._send_json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path == "/api/scan":
+            data = self._read_json()
+            jtype = data.get("type", "full")
+            target = data.get("target") or None
+            jid = scanner.start_job(jtype, target)
+            self._send_json({"job_id": jid})
+            return
+        self._send_json({"error": "not found"}, 404)
+
+    def _api_get(self, path):
+        if path == "/api/info":
+            ip = netinfo.get_lan_ip()
+            self._send_json({
+                "name": "NetAuditor",
+                "version": __version__,
+                "ip": ip,
+                "port": self.server.server_address[1],
+                "subnet": netinfo.guess_subnet(ip),
+                "gateway": netinfo.guess_gateway(ip),
+                "nmap": bool(scanner.NMAP),
+            })
+        elif path == "/api/hosts":
+            self._send_json(db.list_hosts())
+        elif path == "/api/services":
+            self._send_json(db.list_services())
+        elif path == "/api/findings":
+            self._send_json(db.list_findings())
+        elif path == "/api/scans":
+            self._send_json(db.list_scans())
+        elif path.startswith("/api/jobs/"):
+            jid = path.rsplit("/", 1)[-1]
+            job = scanner.get_job(jid)
+            self._send_json(job or {"error": "unknown job"}, 200 if job else 404)
+        else:
+            self._send_json({"error": "not found"}, 404)
+
+
+def serve(host="0.0.0.0", port=8080):
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    ip = netinfo.get_lan_ip()
+    print(f"NetAuditor v{__version__}  —  nmap: {'yes' if scanner.NMAP else 'MOCK'}")
+    print(f"  on device:  http://localhost:{port}")
+    print(f"  on LAN:     http://{ip}:{port}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()
