@@ -40,8 +40,31 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
 
+/* ---------- tap guard: cancel a click that was really a scroll/drag ---------- */
+function installTapGuard() {
+  const TH = 10;             // px of finger movement that counts as a scroll
+  const SCROLL_GRACE = 350;  // ms: ignore clicks right after a scroll
+  let sx = 0, sy = 0, moved = false, lastScroll = 0;
+
+  const start = (x, y) => { sx = x; sy = y; moved = false; };
+  const track = (x, y) => { if (Math.abs(x - sx) > TH || Math.abs(y - sy) > TH) moved = true; };
+
+  document.addEventListener("touchstart", (e) => { const t = e.touches[0]; if (t) start(t.clientX, t.clientY); }, true);
+  document.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (t) track(t.clientX, t.clientY); }, true);
+  document.addEventListener("pointerdown", (e) => start(e.clientX, e.clientY), true);
+  document.addEventListener("pointermove", (e) => { if (e.pressure > 0 || e.buttons) track(e.clientX, e.clientY); }, true);
+  document.addEventListener("scroll", () => { lastScroll = Date.now(); }, true);
+
+  // Capture phase + stopPropagation: the click never reaches the button.
+  document.addEventListener("click", (e) => {
+    if (moved || Date.now() - lastScroll < SCROLL_GRACE) { e.stopPropagation(); e.preventDefault(); }
+    moved = false;
+  }, true);
+}
+
 /* ---------- boot ---------- */
 async function boot() {
+  installTapGuard();
   $("#brandIcon").innerHTML = I.shield;
   renderTabs();
   tick(); setInterval(tick, 1000);
