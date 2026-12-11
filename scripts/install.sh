@@ -64,6 +64,11 @@ elif ! grep -q "com.igalia.Cog" "$RC"; then
   # Insert the rule just before the closing tag, preserving existing config.
   sed -i 's#</openbox_config>#\t<windowRules>\n\t\t<windowRule identifier="com.igalia.Cog" serverDecoration="no">\n\t\t\t<action name="ToggleFullscreen"/>\n\t\t</windowRule>\n\t</windowRules>\n</openbox_config>#' "$RC"
 fi
+# Deliver real touch events to the browser (not emulated mouse) so finger
+# scrolling works in the UI.
+if grep -q 'mouseEmulation="yes"' "$RC"; then
+  sed -i 's/mouseEmulation="yes"/mouseEmulation="no"/' "$RC"
+fi
 chown -R "$RUN_USER":"$RUN_USER" "$(dirname "$RC")"
 
 # --- done -------------------------------------------------------------------
