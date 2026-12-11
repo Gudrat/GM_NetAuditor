@@ -16,9 +16,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # --- system packages --------------------------------------------------------
-echo ">> Installing system packages (nmap, arp-scan, chromium, curl)…"
+echo ">> Installing system packages (nmap, arp-scan, cog, curl)…"
 apt-get update
-apt-get install -y nmap arp-scan curl chromium || apt-get install -y nmap arp-scan curl chromium-browser
+# cog (WPE WebKit) is the kiosk browser — light enough for a 512 MB Pi Zero 2 W.
+apt-get install -y nmap arp-scan curl cog
 
 # --- data dir ---------------------------------------------------------------
 mkdir -p "$APP_DIR/data"
@@ -38,11 +39,32 @@ echo ">> Setting up kiosk autostart for $RUN_USER…"
 AUTOSTART="$USER_HOME/.config/labwc/autostart"
 mkdir -p "$(dirname "$AUTOSTART")"
 touch "$AUTOSTART"
-LINE="( sleep 3; DISPLAY=:0 $APP_DIR/kiosk/netauditor-kiosk.sh >/tmp/netauditor-kiosk.log 2>&1 ) &"
+LINE="( sleep 3; $APP_DIR/kiosk/netauditor-kiosk.sh ) &"
 if ! grep -qF "netauditor-kiosk.sh" "$AUTOSTART"; then
   echo "$LINE" >> "$AUTOSTART"
 fi
 chown -R "$RUN_USER":"$RUN_USER" "$(dirname "$AUTOSTART")"
+
+# --- labwc fullscreen rule for the cog window -------------------------------
+echo ">> Ensuring labwc fullscreens the cog (NetAuditor) window…"
+RC="$USER_HOME/.config/labwc/rc.xml"
+mkdir -p "$(dirname "$RC")"
+if [ ! -f "$RC" ]; then
+  cat > "$RC" <<'XML'
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+	<windowRules>
+		<windowRule identifier="com.igalia.Cog" serverDecoration="no">
+			<action name="ToggleFullscreen"/>
+		</windowRule>
+	</windowRules>
+</openbox_config>
+XML
+elif ! grep -q "com.igalia.Cog" "$RC"; then
+  # Insert the rule just before the closing tag, preserving existing config.
+  sed -i 's#</openbox_config>#\t<windowRules>\n\t\t<windowRule identifier="com.igalia.Cog" serverDecoration="no">\n\t\t\t<action name="ToggleFullscreen"/>\n\t\t</windowRule>\n\t</windowRules>\n</openbox_config>#' "$RC"
+fi
+chown -R "$RUN_USER":"$RUN_USER" "$(dirname "$RC")"
 
 # --- done -------------------------------------------------------------------
 IP="$(hostname -I | awk '{print $1}')"
