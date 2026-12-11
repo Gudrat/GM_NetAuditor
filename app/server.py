@@ -9,7 +9,9 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-from . import __version__, db, netinfo, scanner
+import subprocess
+
+from . import __version__, calib, db, netinfo, scanner
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -91,6 +93,30 @@ class Handler(BaseHTTPRequestHandler):
             jid = scanner.start_job(jtype, target)
             self._send_json({"job_id": jid})
             return
+        if path == "/api/calib":
+            data = self._read_json()
+            points = data.get("points") or []
+            w = float(data.get("screen", [0, 0])[0] or 0)
+            h = float(data.get("screen", [0, 0])[1] or 0)
+            if not points or w <= 0 or h <= 0:
+                self._send_json({"error": "нет точек калибровки"}, 400)
+                return
+            try:
+                self._send_json(calib.apply(points, w, h))
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+        if path == "/api/calib/reset":
+            self._send_json(calib.reset())
+            return
+        if path == "/api/reboot":
+            # Appliance self-reboot (service runs as root). Fire and forget.
+            try:
+                subprocess.Popen(["reboot"])
+                self._send_json({"ok": True})
+            except OSError as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
         self._send_json({"error": "not found"}, 404)
 
     def _api_get(self, path):
@@ -113,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(db.list_findings())
         elif path == "/api/scans":
             self._send_json(db.list_scans())
+        elif path == "/api/calib":
+            self._send_json({"matrix": calib.read_current()})
         elif path.startswith("/api/jobs/"):
             jid = path.rsplit("/", 1)[-1]
             job = scanner.get_job(jid)

@@ -11,6 +11,7 @@ const I = {
   diff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>',
   router: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 17h.01M11 17h.01M12 9a4 4 0 0 1 4 4M12 5a8 8 0 0 1 8 8"/></svg>',
   key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l2 2M15 8l2 2"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
 };
@@ -175,6 +176,10 @@ function viewAbout() {
       <div class="info-row"><span>Подсеть</span><b>${esc(i.subnet || "—")}</b></div>
       <div class="info-row" style="border:none"><span>Шлюз</span><b>${esc(i.gateway || "—")}</b></div>
     </div>
+    <button class="hero" id="calibBtn" style="background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
+      <span class="ic">${I.target}</span>
+      <span>Калибровка тача<span class="sub">если касание промахивается мимо точки</span></span>
+    </button>
     <div class="empty" style="padding:16px">Оборонительный аудит только своей сети.</div>
   </div>`;
 }
@@ -193,6 +198,84 @@ function wire() {
     if (m.soon) { toast(`Модуль «${m.title}» появится в ${m.soon}`); return; }
     show(m.go);
   }));
+  const cb = $("#calibBtn");
+  if (cb) cb.addEventListener("click", startCalibration);
+}
+
+/* ---------- touch calibration ---------- */
+const CALIB_POINTS = [[0.12, 0.15], [0.88, 0.15], [0.88, 0.85], [0.12, 0.85], [0.5, 0.5]];
+
+function startCalibration() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const targets = CALIB_POINTS.map(([fx, fy]) => [Math.round(fx * W), Math.round(fy * H)]);
+  const collected = [];
+  let idx = 0;
+
+  const ov = document.createElement("div");
+  ov.id = "calib";
+  ov.style.cssText = "position:fixed;inset:0;z-index:100;background:#0a0f18;color:#e7edf5;touch-action:none;overflow:hidden";
+  document.body.appendChild(ov);
+
+  function paintTarget() {
+    const [x, y] = targets[idx];
+    ov.innerHTML = `
+      <div style="position:absolute;top:0;left:0;right:0;text-align:center;padding:22px 16px">
+        <div style="font-size:19px;font-weight:700">Калибровка тача</div>
+        <div style="color:#8ea0b8;margin-top:6px">Коснитесь центра прицела пальцем</div>
+        <div style="color:#38bdf8;font-weight:700;margin-top:8px">${idx + 1} / ${targets.length}</div>
+      </div>
+      <div style="position:absolute;left:${x}px;top:${y}px;transform:translate(-50%,-50%);width:64px;height:64px">
+        <div style="position:absolute;inset:0;border:2px solid #38bdf8;border-radius:50%;opacity:.5"></div>
+        <div style="position:absolute;left:50%;top:50%;width:12px;height:12px;background:#f472b6;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 12px #f472b6"></div>
+        <div style="position:absolute;left:50%;top:-14px;bottom:-14px;width:2px;background:#38bdf8;transform:translateX(-50%);opacity:.6"></div>
+        <div style="position:absolute;top:50%;left:-14px;right:-14px;height:2px;background:#38bdf8;transform:translateY(-50%);opacity:.6"></div>
+      </div>`;
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    collected.push({ measured: [e.clientX, e.clientY], target: targets[idx] });
+    idx++;
+    if (idx < targets.length) paintTarget();
+    else { ov.removeEventListener("pointerdown", onDown); submit(); }
+  }
+
+  async function submit() {
+    ov.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8ea0b8">Расчёт калибровки…</div>`;
+    let res;
+    try {
+      res = await api("/api/calib", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points: collected, screen: [W, H] }),
+      });
+    } catch { res = { error: "Нет связи с прибором" }; }
+    showResult(res);
+  }
+
+  function showResult(res) {
+    const ok = res && !res.error;
+    const note = ok ? (res.note || "Калибровка сохранена.") : (res.error || "Ошибка калибровки.");
+    ov.innerHTML = `
+      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center">
+        <div style="font-size:22px;font-weight:800;color:${ok ? "#34d399" : "#f87171"}">${ok ? "Готово" : "Ошибка"}</div>
+        <div style="color:#c3d0e0;max-width:520px">${note}</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">
+          ${ok ? `<button class="hero" id="cbReboot" style="width:auto;padding:14px 22px">Перезагрузить прибор</button>` : ""}
+          <button class="hero" id="cbRetry" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">Повторить</button>
+          <button class="hero" id="cbClose" style="width:auto;padding:14px 22px;background:#1b2536;box-shadow:none">Закрыть</button>
+        </div>
+      </div>`;
+    const by = (id) => ov.querySelector(id);
+    if (by("#cbReboot")) by("#cbReboot").addEventListener("click", async () => {
+      by("#cbReboot").textContent = "Перезагрузка…";
+      try { await api("/api/reboot", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
+    });
+    by("#cbRetry").addEventListener("click", () => { ov.remove(); startCalibration(); });
+    by("#cbClose").addEventListener("click", () => ov.remove());
+  }
+
+  ov.addEventListener("pointerdown", onDown);
+  paintTarget();
 }
 
 /* ---------- scanning ---------- */
