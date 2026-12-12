@@ -15,7 +15,13 @@ const I = {
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
 };
+
+/* device type → Russian label */
+const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство" };
 
 /* ---------- module tiles ---------- */
 const MODULES = [
@@ -25,6 +31,7 @@ const MODULES = [
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router" },
+  { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
 
@@ -32,10 +39,11 @@ const TABS = [
   { key: "dashboard", title: "Обзор", icon: "radar" },
   { key: "devices", title: "Устройства", icon: "devices" },
   { key: "findings", title: "Находки", icon: "alert" },
+  { key: "settings", title: "Настройки", icon: "gear" },
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], scanning: false, tab: "dashboard" };
+const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard" };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -92,8 +100,8 @@ function setStatus(forced) {
 
 async function refreshData() {
   try {
-    [state.hosts, state.findings, state.services] = await Promise.all([
-      api("/api/hosts"), api("/api/findings"), api("/api/services"),
+    [state.hosts, state.findings, state.services, state.settings] = await Promise.all([
+      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"),
     ]);
   } catch { /* keep old */ }
 }
@@ -114,6 +122,7 @@ function show(tab) {
   if (tab === "dashboard") v.innerHTML = viewDashboard();
   else if (tab === "devices") v.innerHTML = viewDevices();
   else if (tab === "findings") v.innerHTML = viewFindings();
+  else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "about") v.innerHTML = viewAbout();
   wire();
   v.scrollTop = 0;
@@ -159,19 +168,143 @@ function viewDashboard() {
 
 function viewDevices() {
   if (!state.hosts.length) return emptyBlock(I.devices, "Устройств пока нет", "Запустите сканирование сети на экране «Обзор».");
-  const cards = state.hosts.map((h) => {
+  const hosts = [...state.hosts].sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
+  const cards = hosts.map((h) => {
     const svc = state.services.filter((s) => s.ip === h.ip);
     const ports = svc.map((s) => s.port).sort((a, b) => a - b).join(", ");
-    return `<div class="card" style="--accent:var(--sky)">
-      <span class="lead">${I.devices}</span>
+    const title = h.name || h.hostname || h.vendor || "Устройство";
+    const online = !!h.online;
+    const dt = DTYPE_RU[h.dtype] || "";
+    const accent = h.known ? "var(--green)" : "var(--sky)";
+    return `<div class="card dev" style="--accent:${accent}">
+      <span class="lead">${I.devices}<span class="odot ${online ? "on" : "off"}"></span></span>
       <div class="body">
-        <div class="l1">${esc(h.hostname || h.vendor || "Устройство")}</div>
+        <div class="l1">${esc(title)}${dt ? `<span class="dtype">${dt}</span>` : ""}${h.known ? `<span class="kbadge">своё</span>` : ""}</div>
         <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
-        ${ports ? `<div class="l2">порты: ${esc(ports)}</div>` : ""}
+        ${ports ? `<div class="l2">порты: ${esc(ports)}</div>` : `<div class="l2" style="opacity:.6">${online ? "порты не сканировались" : "офлайн"}</div>`}
       </div>
+      <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="Изменить">${I.pencil}</button>
     </div>`;
   }).join("");
-  return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства в сети — ${state.hosts.length}</span></div>${cards}</div>`;
+  const onCount = hosts.filter((h) => h.online).length;
+  return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${cards}</div>`;
+}
+
+function viewSettings() {
+  const s = state.settings || {};
+  const iv = (v, txt) => `<option value="${v}" ${String(s.sched_interval_min) === String(v) ? "selected" : ""}>${txt}</option>`;
+  const opt = (field, v, txt) => `<option value="${v}" ${s[field] === v ? "selected" : ""}>${txt}</option>`;
+  const tgShown = (s.notify_channel || "telegram") === "telegram";
+  return `<div class="wrap">
+    <div class="section-title">${I.gear}<span>Настройки</span></div>
+
+    <div class="set-section">
+      <div class="set-head">${I.radar}<span>Автосканирование</span></div>
+      <label class="switch-row"><span>Включить по расписанию</span><input type="checkbox" id="schedEnabled" ${s.sched_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="field"><label>Интервал</label><select id="schedInterval">
+        ${iv(30, "30 минут")}${iv(60, "1 час")}${iv(180, "3 часа")}${iv(360, "6 часов")}${iv(720, "12 часов")}${iv(1440, "24 часа")}
+      </select></div>
+      <div class="field"><label>Что сканировать</label><select id="schedType">
+        ${opt("sched_type", "changes", "Изменения (лёгкое)")}${opt("sched_type", "full", "Полный аудит")}${opt("sched_type", "vuln", "Уязвимости")}${opt("sched_type", "router", "Роутер")}${opt("sched_type", "wifi", "Wi-Fi")}
+      </select></div>
+    </div>
+
+    <div class="set-section">
+      <div class="set-head">${I.alert}<span>Уведомления</span></div>
+      <label class="switch-row"><span>Присылать уведомления</span><input type="checkbox" id="notifyEnabled" ${s.notify_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="field"><label>Канал</label><select id="notifyChannel">
+        ${opt("notify_channel", "telegram", "Telegram-бот")}${opt("notify_channel", "webhook", "Вебхук (URL)")}
+      </select></div>
+      <div id="tgFields" style="${tgShown ? "" : "display:none"}">
+        <div class="field"><label>Токен бота</label><input type="text" id="tgToken" value="${esc(s.notify_telegram_token || "")}" placeholder="123456:ABC-DEF…"></div>
+        <div class="field"><label>Chat ID</label><input type="text" id="tgChat" value="${esc(s.notify_telegram_chat || "")}" placeholder="например, 123456789"></div>
+      </div>
+      <div id="whFields" style="${tgShown ? "display:none" : ""}">
+        <div class="field"><label>URL вебхука</label><input type="text" id="whUrl" value="${esc(s.notify_webhook_url || "")}" placeholder="https://…"></div>
+      </div>
+      <div class="field"><label>Минимальная важность</label><select id="notifyMinSev">
+        ${opt("notify_min_sev", "info", "Любая")}${opt("notify_min_sev", "low", "Низкая и выше")}${opt("notify_min_sev", "medium", "Средняя и выше")}${opt("notify_min_sev", "high", "Только высокая")}
+      </select></div>
+      <div class="hint">Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).</div>
+    </div>
+
+    <div class="btn-row">
+      <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
+      <button class="hero" id="setTest" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">Отправить тест</button>
+    </div>
+    <div id="setMsg" class="set-msg"></div>
+  </div>`;
+}
+
+function collectSettings() {
+  const val = (id) => { const e = $("#" + id); return e ? e.value : undefined; };
+  const chk = (id) => { const e = $("#" + id); return e ? e.checked : undefined; };
+  return {
+    sched_enabled: chk("schedEnabled"),
+    sched_interval_min: parseInt(val("schedInterval"), 10),
+    sched_type: val("schedType"),
+    notify_enabled: chk("notifyEnabled"),
+    notify_channel: val("notifyChannel"),
+    notify_telegram_token: val("tgToken"),
+    notify_telegram_chat: val("tgChat"),
+    notify_webhook_url: val("whUrl"),
+    notify_min_sev: val("notifyMinSev"),
+  };
+}
+
+function setMsg(t, cls) { const e = $("#setMsg"); if (e) { e.textContent = t; e.className = "set-msg " + (cls || ""); } }
+
+async function saveSettings() {
+  try {
+    state.settings = await api("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectSettings()),
+    });
+    setMsg("Сохранено.", "ok");
+    return true;
+  } catch { setMsg("Ошибка сохранения.", "err"); return false; }
+}
+
+async function testNotify() {
+  if (!(await saveSettings())) return;
+  setMsg("Отправка теста…", "");
+  try {
+    const r = await api("/api/notify/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (r.ok) setMsg("Тест отправлен — проверьте канал.", "ok");
+    else setMsg("Не удалось: " + (r.error || "ошибка"), "err");
+  } catch { setMsg("Не удалось отправить тест.", "err"); }
+}
+
+function editDevice(ip) {
+  const h = state.hosts.find((x) => x.ip === ip) || { ip };
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(6,10,16,.72);display:flex;align-items:center;justify-content:center;padding:24px";
+  ov.innerHTML = `
+    <div style="background:#141c2b;border:1px solid #2b3a57;border-radius:16px;max-width:460px;width:100%;padding:22px;display:flex;flex-direction:column;gap:14px">
+      <div style="font-size:18px;font-weight:800;color:var(--sky)">${esc(h.name || h.hostname || h.ip)}</div>
+      <div class="field"><label>Имя устройства</label><input type="text" id="edName" value="${esc(h.name || "")}" placeholder="${esc(h.hostname || h.vendor || "например, Телефон Ани")}"></div>
+      <label class="switch-row"><span>Это моё устройство (доверенное)</span><input type="checkbox" id="edKnown" ${h.known ? "checked" : ""}><span class="switch"></span></label>
+      <div style="font-size:13px;color:var(--muted)">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
+      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
+        <button class="hero" id="edCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
+        <button class="hero" id="edSave" style="width:auto;padding:12px 20px">Сохранить</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector("#edCancel").addEventListener("click", () => ov.remove());
+  ov.querySelector("#edSave").addEventListener("click", async () => {
+    const name = ov.querySelector("#edName").value;
+    const known = ov.querySelector("#edKnown").checked;
+    try {
+      await api("/api/hosts/" + encodeURIComponent(ip), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, known }),
+      });
+    } catch { /* ignore */ }
+    ov.remove();
+    await refreshData();
+    show("devices");
+  });
 }
 
 function viewFindings() {
@@ -233,6 +366,21 @@ function wire() {
   }));
   const cb = $("#calibBtn");
   if (cb) cb.addEventListener("click", startCalibration);
+
+  // settings controls (present only on the settings tab)
+  const ch = $("#notifyChannel");
+  if (ch) ch.addEventListener("change", () => {
+    const tg = ch.value === "telegram";
+    const tgf = $("#tgFields"), whf = $("#whFields");
+    if (tgf) tgf.style.display = tg ? "" : "none";
+    if (whf) whf.style.display = tg ? "none" : "";
+  });
+  const sv = $("#setSave"); if (sv) sv.addEventListener("click", saveSettings);
+  const ts = $("#setTest"); if (ts) ts.addEventListener("click", testNotify);
+
+  // device edit buttons (present only on the devices tab)
+  document.querySelectorAll(".dev-edit").forEach((b) =>
+    b.addEventListener("click", () => editDevice(b.dataset.edit)));
 }
 
 /* ---------- touch calibration ---------- */
@@ -325,7 +473,7 @@ async function startScan(type) {
   state.scanning = false;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : ["vuln", "passwords", "changes", "router"].includes(type) ? "findings" : "dashboard");
+  show(type === "full" ? "devices" : ["vuln", "passwords", "changes", "router", "wifi"].includes(type) ? "findings" : "dashboard");
 }
 
 async function pollJob(jid) {

@@ -4,6 +4,7 @@ A single module-level path plus a lock keeps writes safe across the
 background scan threads without needing a connection pool.
 """
 
+import json
 import os
 import sqlite3
 import threading
@@ -59,6 +60,16 @@ CREATE TABLE IF NOT EXISTS state (
 """
 
 
+# Columns added after the first release — created by _migrate on existing DBs.
+_HOST_COLS = [
+    ("name", "TEXT"),            # user-assigned friendly name
+    ("dtype", "TEXT"),           # guessed device type (router/camera/pc…)
+    ("note", "TEXT"),            # free-form user note
+    ("known", "INTEGER DEFAULT 0"),   # 1 = user marked this device as trusted
+    ("online", "INTEGER DEFAULT 1"),  # seen in the latest discovery
+]
+
+
 def init_db(path: str) -> None:
     global _DB_PATH
     _DB_PATH = path
@@ -67,7 +78,15 @@ def init_db(path: str) -> None:
         os.makedirs(parent, exist_ok=True)
     with _connect() as c:
         c.executescript(_SCHEMA)
+        _migrate(c)
         c.commit()
+
+
+def _migrate(c) -> None:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(hosts)").fetchall()}
+    for col, decl in _HOST_COLS:
+        if col not in cols:
+            c.execute(f"ALTER TABLE hosts ADD COLUMN {col} {decl}")
 
 
 def _connect() -> sqlite3.Connection:
@@ -123,6 +142,38 @@ def upsert_host(ip, mac=None, vendor=None, hostname=None) -> None:
 
 def list_hosts():
     return _query("SELECT * FROM hosts ORDER BY ip")
+
+
+def set_hosts_online(online_ips) -> None:
+    """Mark the given IPs online and every other known host offline.
+
+    Called only after a full-subnet discovery, so a single-target scan
+    (e.g. the router check) never flips everything to offline.
+    """
+    ips = [ip for ip in online_ips if ip]
+    with _LOCK, _connect() as c:
+        c.execute("UPDATE hosts SET online=0")
+        if ips:
+            placeholders = ",".join("?" * len(ips))
+            c.execute(
+                f"UPDATE hosts SET online=1 WHERE ip IN ({placeholders})", ips)
+        c.commit()
+
+
+def set_host_meta(ip, name=None, known=None, note=None, dtype=None) -> None:
+    sets, vals = [], []
+    if name is not None:
+        sets.append("name=?"); vals.append(name)
+    if known is not None:
+        sets.append("known=?"); vals.append(int(bool(known)))
+    if note is not None:
+        sets.append("note=?"); vals.append(note)
+    if dtype is not None:
+        sets.append("dtype=?"); vals.append(dtype)
+    if not sets:
+        return
+    vals.append(ip)
+    _write(f"UPDATE hosts SET {', '.join(sets)} WHERE ip=?", tuple(vals))
 
 
 def _ip_sort_key(ip: str):
@@ -192,3 +243,54 @@ def set_state(key, value):
 def get_state(key):
     rows = _query("SELECT value FROM state WHERE key=?", (key,))
     return rows[0]["value"] if rows else None
+
+
+# ---- findings for notifications --------------------------------------------
+
+_SEV_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
+
+
+def findings_since(ts: float, min_sev: str = "info"):
+    """Findings created at/after `ts` and at/above `min_sev` severity."""
+    max_rank = _SEV_RANK.get(min_sev, 3)
+    rows = _query("SELECT * FROM findings WHERE created >= ?", (ts,))
+    rows = [r for r in rows if _SEV_RANK.get(r["severity"], 3) <= max_rank]
+    rows.sort(key=lambda r: _SEV_RANK.get(r["severity"], 9))
+    return rows
+
+
+# ---- settings (stored as one JSON blob in the state table) -----------------
+
+_SETTINGS_DEFAULTS = {
+    "sched_enabled": False,
+    "sched_interval_min": 180,
+    "sched_type": "changes",          # changes | full | vuln | router | wifi
+    "notify_enabled": False,
+    "notify_channel": "telegram",     # telegram | webhook
+    "notify_telegram_token": "",
+    "notify_telegram_chat": "",
+    "notify_webhook_url": "",
+    "notify_min_sev": "medium",       # info | low | medium | high
+}
+
+
+def get_settings() -> dict:
+    s = dict(_SETTINGS_DEFAULTS)
+    raw = get_state("settings")
+    if raw:
+        try:
+            saved = json.loads(raw)
+            if isinstance(saved, dict):
+                s.update({k: saved[k] for k in _SETTINGS_DEFAULTS if k in saved})
+        except (ValueError, TypeError):
+            pass
+    return s
+
+
+def set_settings(patch: dict) -> dict:
+    s = get_settings()
+    for k in _SETTINGS_DEFAULTS:
+        if k in patch:
+            s[k] = patch[k]
+    set_state("settings", json.dumps(s))
+    return s

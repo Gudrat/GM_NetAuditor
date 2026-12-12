@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import subprocess
 
-from . import __version__, calib, db, netinfo, scanner
+from . import __version__, calib, db, netinfo, notify, scanner, scheduler
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -117,6 +117,30 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return
+        if path == "/api/settings":
+            self._send_json(db.set_settings(self._read_json()))
+            return
+        if path == "/api/notify/test":
+            s = db.get_settings()
+            sample = [{
+                "severity": "medium", "ip": netinfo.get_lan_ip(),
+                "title": "Тестовое уведомление NetAuditor",
+                "detail": "Если вы это видите — канал уведомлений настроен верно.",
+            }]
+            ok, err = notify.notify(s, "NetAuditor: проверка уведомлений", sample)
+            self._send_json({"ok": ok, "error": err}, 200 if ok else 400)
+            return
+        if path.startswith("/api/hosts/"):
+            ip = path.rsplit("/", 1)[-1]
+            data = self._read_json()
+            db.set_host_meta(
+                ip,
+                name=data.get("name"),
+                known=data.get("known"),
+                note=data.get("note"),
+            )
+            self._send_json({"ok": True})
+            return
         self._send_json({"error": "not found"}, 404)
 
     def _api_get(self, path):
@@ -130,7 +154,10 @@ class Handler(BaseHTTPRequestHandler):
                 "subnet": netinfo.guess_subnet(ip),
                 "gateway": netinfo.guess_gateway(ip),
                 "nmap": bool(scanner.NMAP),
+                "wifi": bool(scanner.NMCLI),
             })
+        elif path == "/api/settings":
+            self._send_json(db.get_settings())
         elif path == "/api/hosts":
             self._send_json(db.list_hosts())
         elif path == "/api/services":
@@ -150,6 +177,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(host="0.0.0.0", port=8080):
+    scheduler.start()  # periodic scans + notifications (opt-in via settings)
     httpd = ThreadingHTTPServer((host, port), Handler)
     ip = netinfo.get_lan_ip()
     print(f"NetAuditor v{__version__}  —  nmap: {'yes' if scanner.NMAP else 'MOCK'}")

@@ -2,5 +2,5 @@
 # (install.sh does this for you).
 
 # Keep the 800x480 output mode (if you use kanshi, it already handles this).
-# Launch the NetAuditor kiosk once the desktop is up:
-( sleep 3; DISPLAY=:0 /home/__USER__/NetAuditor/kiosk/netauditor-kiosk.sh >/tmp/netauditor-kiosk.log 2>&1 ) &
+# Launch the NetAuditor kiosk once the desktop is up (runs under Wayland):
+( sleep 3; /home/__USER__/NetAuditor/kiosk/netauditor-kiosk.sh ) &

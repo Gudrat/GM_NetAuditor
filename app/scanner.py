@@ -17,9 +17,10 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from . import db, netinfo
+from . import db, netinfo, oui
 
 NMAP = shutil.which("nmap")
+NMCLI = shutil.which("nmcli")
 
 # ---- job registry ----------------------------------------------------------
 
@@ -44,6 +45,11 @@ def get_job(jid: str) -> dict | None:
     with _JLOCK:
         j = _JOBS.get(jid)
         return dict(j) if j else None
+
+
+def any_running() -> bool:
+    with _JLOCK:
+        return any(j.get("status") == "running" for j in _JOBS.values())
 
 
 def _set(jid, **kw):
@@ -77,6 +83,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "router":
             n = _router_check(jid, target)
             _set(jid, summary=f"Проверок роутера: {n}")
+        elif jtype == "wifi":
+            n = _wifi_scan(jid, target)
+            _set(jid, summary=f"Wi-Fi: проверок {n}")
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -95,6 +104,7 @@ def _job_full(jid: str, target: str | None) -> None:
     hosts = _discover(subnet, jid)
     _set(jid, step="Сканирование портов…", progress=45)
     _scan_ports(jid, None)
+    _classify_hosts()  # refine device types now that ports are known
     _set(jid, step="Анализ рисков…", progress=85)
     _risk_review()
     _set(jid, summary=f"Устройств: {len(hosts)}; анализ завершён")
@@ -108,9 +118,54 @@ def _discover(subnet: str, jid: str) -> list[dict]:
     else:
         hosts = _mock_discover(subnet)
     for h in hosts:
-        db.upsert_host(h["ip"], h.get("mac"), h.get("vendor"), h.get("hostname"))
+        vendor = h.get("vendor") or oui.lookup(h.get("mac"))
+        db.upsert_host(h["ip"], h.get("mac"), vendor, h.get("hostname"))
+    db.set_hosts_online([h["ip"] for h in hosts])
+    _classify_hosts()
     _set(jid, progress=40)
     return hosts
+
+
+# ---- device classification -------------------------------------------------
+
+_VENDOR_HINTS = [
+    ("camera", ("hikvision", "dahua", "axis communications", "reolink", "amcrest")),
+    ("printer", ("hewlett", "canon", "epson", "brother", "lexmark", "kyocera")),
+    ("nas", ("synology", "qnap")),
+    ("media", ("roku", "sonos", "amazon technologies")),
+    ("phone", ("samsung electro", "xiaomi", "huawei", "oneplus")),
+]
+
+
+def _guess_dtype(vendor, ports, is_gateway=False) -> str:
+    if is_gateway:
+        return "router"
+    ps = set(ports or [])
+    if {554, 8554} & ps:
+        return "camera"
+    if {9100, 631, 515} & ps:
+        return "printer"
+    if {445, 139} & ps:
+        return "pc"
+    if {32400, 8008, 8009} & ps:
+        return "media"
+    v = (vendor or "").lower()
+    for dt, needles in _VENDOR_HINTS:
+        if any(n in v for n in needles):
+            return dt
+    return "device"
+
+
+def _classify_hosts() -> None:
+    gw = netinfo.guess_gateway()
+    ports_by_ip: dict[str, set[int]] = {}
+    for s in db.list_services():
+        ports_by_ip.setdefault(s["ip"], set()).add(s["port"])
+    for h in db.list_hosts():
+        dt = _guess_dtype(h.get("vendor"), ports_by_ip.get(h["ip"]),
+                          is_gateway=(h["ip"] == gw))
+        if dt and dt != h.get("dtype"):
+            db.set_host_meta(h["ip"], dtype=dt)
 
 
 def _nmap_discover(subnet: str) -> list[dict]:
@@ -501,6 +556,7 @@ def _changes_scan(jid: str, target: str | None = None) -> None:
     _discover(subnet, jid)
     _set(jid, step="Сканирование портов…", progress=45)
     _scan_ports(jid, None, fast=True)  # open ports only — light on the device
+    _classify_hosts()
     _set(jid, step="Сравнение с базовой линией…", progress=90)
 
     current = _snapshot()
@@ -699,6 +755,144 @@ def _risk_review() -> None:
             sev, title, detail, rec = _RISK_RULES[key]
             db.add_finding(s["ip"], sev, "Опасный сервис",
                            f"{title} — порт {s['port']}", detail, rec)
+
+
+# ---- Wi-Fi airspace audit --------------------------------------------------
+
+def _wifi_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("Wi-Fi")
+    _set(jid, step="Поиск Wi-Fi сетей…", progress=20)
+    nets = _nmcli_wifi() if NMCLI else _mock_wifi()
+    _set(jid, step="Анализ эфира…", progress=70)
+    return _wifi_findings(nets)
+
+
+def _split_nmcli(line: str) -> list[str]:
+    """Split one `nmcli -t` line on unescaped ':' (colons in BSSIDs are '\\:')."""
+    out, cur, i = [], "", 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and i + 1 < len(line):
+            cur += line[i + 1]
+            i += 2
+            continue
+        if ch == ":":
+            out.append(cur)
+            cur = ""
+            i += 1
+            continue
+        cur += ch
+        i += 1
+    out.append(cur)
+    return out
+
+
+def _nmcli_wifi() -> list[dict]:
+    try:
+        subprocess.run([NMCLI, "dev", "wifi", "rescan"],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc = subprocess.run(
+            [NMCLI, "-t", "-f", "IN-USE,SSID,BSSID,CHAN,SIGNAL,SECURITY",
+             "dev", "wifi", "list"],
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    nets = []
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
+        f = _split_nmcli(line)
+        if len(f) < 6:
+            continue
+        nets.append({
+            "inuse": f[0].strip() in ("*", "yes"),
+            "ssid": f[1].strip(),
+            "bssid": f[2].strip().upper(),
+            "chan": f[3].strip(),
+            "signal": f[4].strip(),
+            "security": f[5].strip(),
+        })
+    return nets
+
+
+def _mock_wifi() -> list[dict]:
+    time.sleep(0.6)
+    return [
+        {"inuse": True, "ssid": "HomeNet", "bssid": "AA:BB:CC:00:00:01",
+         "chan": "6", "signal": "82", "security": "WPA2"},
+        {"inuse": False, "ssid": "HomeNet", "bssid": "66:77:88:99:00:FF",
+         "chan": "11", "signal": "47", "security": ""},
+        {"inuse": False, "ssid": "Guest-Open", "bssid": "AA:BB:CC:00:00:02",
+         "chan": "1", "signal": "60", "security": ""},
+    ]
+
+
+def _wifi_is_open(sec: str) -> bool:
+    s = (sec or "").strip().upper()
+    return s in ("", "--", "NONE") or s == "OPEN"
+
+
+def _wifi_findings(nets: list[dict]) -> int:
+    added = 0
+    ours = next((n for n in nets if n["inuse"]), None)
+    our_ssid = ours["ssid"] if ours else None
+
+    if ours:
+        sec = ours["security"].upper()
+        label = f"«{our_ssid}»"
+        if _wifi_is_open(sec):
+            db.add_finding(None, "high", "Wi-Fi", "Ваш Wi-Fi без пароля",
+                           f"Сеть {label} открыта — к ней может подключиться любой.",
+                           "Включите шифрование WPA2/WPA3 с надёжным паролем.")
+            added += 1
+        elif "WEP" in sec:
+            db.add_finding(None, "high", "Wi-Fi", "Ваш Wi-Fi на устаревшем WEP",
+                           f"Сеть {label} использует WEP — он взламывается за минуты.",
+                           "Переключите роутер на WPA2/WPA3.")
+            added += 1
+        elif "WPA3" in sec:
+            db.add_finding(None, "info", "Wi-Fi", "Ваш Wi-Fi защищён (WPA3)",
+                           f"Сеть {label} использует WPA3 — это хорошо.",
+                           "Отдельных действий не требуется.")
+            added += 1
+        elif "WPA1" in sec and "WPA2" not in sec:
+            db.add_finding(None, "medium", "Wi-Fi", "Ваш Wi-Fi на старом WPA/TKIP",
+                           f"Сеть {label} использует WPA1/TKIP.",
+                           "Переключите роутер на WPA2 или WPA3 (AES).")
+            added += 1
+        else:  # WPA2 without WPA3
+            db.add_finding(None, "low", "Wi-Fi", "Ваш Wi-Fi без WPA3",
+                           f"Сеть {label} защищена WPA2. WPA3 надёжнее.",
+                           "Если роутер умеет WPA3 — включите режим WPA2/WPA3.")
+            added += 1
+
+    # Evil-twin hint: another BSSID advertising the same SSID as ours.
+    if ours and our_ssid:
+        for n in nets:
+            if n["ssid"] == our_ssid and n["bssid"] != ours["bssid"]:
+                open_twin = _wifi_is_open(n["security"])
+                extra = " (открытая!)" if open_twin else ""
+                sev = "high" if open_twin else "medium"
+                db.add_finding(
+                    None, sev, "Wi-Fi",
+                    "Вторая точка с именем вашей сети",
+                    f"Точка {n['bssid']}{extra} вещает тот же SSID «{our_ssid}». "
+                    "Для mesh/репитера это нормально — но если вы такого не ставили, "
+                    "это может быть поддельная точка (evil twin).",
+                    "Убедитесь, что это ваш репитер/mesh. Чужая точка с вашим "
+                    "именем — смените имя и пароль Wi-Fi.")
+                added += 1
+
+    if not ours:
+        db.add_finding(None, "info", "Wi-Fi", "Активная Wi-Fi сеть не определена",
+                       "Не удалось понять, к какой сети подключён прибор "
+                       "(возможно, он по кабелю).",
+                       "Для аудита эфира подключите прибор по Wi-Fi.")
+        added += 1
+    return added
 
 
 # ---- nmap helpers ----------------------------------------------------------
