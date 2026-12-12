@@ -9,9 +9,11 @@ persisted to the SQLite database.
 """
 
 import base64
+import hashlib
 import http.cookiejar
 import json
 import random
+import secrets
 import shutil
 import ssl
 import subprocess
@@ -28,6 +30,7 @@ from . import db, log, netinfo, oui
 
 NMAP = shutil.which("nmap")
 NMCLI = shutil.which("nmcli")
+OPENSSL = shutil.which("openssl")   # used for AES in the TP-Link login handler
 
 # ---- job registry ----------------------------------------------------------
 
@@ -575,7 +578,7 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
     if not pairs:
         return 0
     log.log(f"Своя таблица паролей: {len(pairs)} пар(ы), проверяю веб-панели", "пароли")
-    found = basic_panels = form_panels = 0
+    found = basic_panels = form_panels = tplink_panels = 0
     for h in hosts:
         ip = h.get("ip")
         if not ip:
@@ -583,6 +586,14 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
         _check_cancel()
         ports = sorted({s["port"] for s in db.list_services(ip)
                         if s["port"] in _HTTP_PORTS or "http" in (s.get("name") or "")})
+        # TP-Link routers with the encrypted "webpages" login (AX/Archer) use
+        # neither Basic-auth nor a plain HTML form — handle them with a
+        # dedicated handshake handler before the generic logic.
+        n_tl = _tplink_check(jid, ip, ports, pairs)
+        if n_tl is not None:
+            tplink_panels += 1
+            found += n_tl
+            continue
         for port in ports:
             scheme = "https" if port in _HTTPS_PORTS else "http"
             kind, detail = _panel_scheme(ip, port, scheme)
@@ -609,7 +620,7 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
                 log.log(f"{ip}:{port} — {reason} → пропуск (парой логин/пароль так не проверить)", "пароли")
                 continue
     log.log(f"Своя таблица: Basic-auth панелей {basic_panels}, форм входа {form_panels}, "
-            f"совпадений {found}", "пароли")
+            f"TP-Link {tplink_panels}, совпадений {found}", "пароли")
     return found
 
 
@@ -882,6 +893,188 @@ def _basic_ok(ip: str, port: int, scheme: str, user: str, pw: str) -> bool:
             return 200 <= getattr(r, "status", 200) < 400
     except Exception:  # noqa: BLE001 - HTTPError (401/403) or network issue → no
         return False
+
+
+# ---- TP-Link encrypted login (AX / Archer "webpages" firmware) -------------
+#
+# These routers use neither Basic-auth nor a plain HTML form: the web UI
+# encrypts the login with a published scheme (tpEncrypt.js) — RSA public keys
+# fetched from the router + an AES-128-CBC session, the credentials hashed with
+# MD5 and signed with RSA. We reproduce exactly that handshake so the user's own
+# password (from their table) can be verified against their own router, which
+# the generic form-login cannot do. Defensive, opt-in, own network.
+#
+# SAFETY: the router locks the admin account after a handful of wrong tries
+# (it reports `attemptsAllowed`). We cap attempts hard, stop well before the
+# limit, and never use more than the user's own pairs — so a scan can never
+# lock the owner out of their own router. The password is never logged.
+
+_TPLINK_MAX_TRIES = 3          # never try more pairs than this on one router
+_TPLINK_KEEP_FREE = 3          # stop if fewer than this many attempts would remain
+
+
+def _tplink_base(ip: str, port: int, scheme: str) -> str:
+    return f"{scheme}://{ip}:{port}/cgi-bin/luci/;stok=/login"
+
+
+def _tplink_post(base: str, form: str, body: dict, timeout: int = 8) -> dict:
+    data = urllib.parse.urlencode(body).encode()
+    req = urllib.request.Request(
+        f"{base}?form={form}", data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded",
+                 "User-Agent": "NetAuditor/local"})
+    with _PANEL_OPENER.open(req, timeout=timeout) as r:
+        return json.loads(r.read(20000).decode("utf-8", "ignore"))
+
+
+def _tplink_handshake(base: str):
+    """Fetch the RSA keys + sequence. Returns (pwd_key, sign_key, seq) or None
+    when the host is not a TP-Link encrypted-login router. Read-only — does not
+    consume any login attempt."""
+    try:
+        k = _tplink_post(base, "keys", {"operation": "read"})
+        a = _tplink_post(base, "auth", {"operation": "read"})
+    except Exception:  # noqa: BLE001 - 404/other → not this firmware
+        return None
+    try:
+        pwd = k["data"]["password"]
+        key = a["data"]["key"]
+        seq = int(a["data"]["seq"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if isinstance(pwd, list) and isinstance(key, list) and len(pwd) == 2 and len(key) == 2:
+        return (pwd[0], pwd[1]), (key[0], key[1]), seq
+    return None
+
+
+def _rsa_block(msg: bytes, n_hex: str, e_hex: str) -> str:
+    """One RSA PKCS#1 v1.5 (type 2) block, hex output padded to the key length —
+    matches encrypt.js `su.encrypt`."""
+    n = int(n_hex, 16)
+    e = int(e_hex, 16)
+    k = (len(n_hex) + 1) // 2            # key size in bytes
+    if len(msg) > k - 11:
+        msg = msg[:k - 11]
+    ps = bytes(secrets.choice(range(1, 256)) for _ in range(k - 3 - len(msg)))
+    em = b"\x00\x02" + ps + b"\x00" + msg
+    c = pow(int.from_bytes(em, "big"), e, n)
+    return format(c, "x").rjust(k * 2, "0")
+
+
+def _rsa_sign(s: str, n_hex: str, e_hex: str) -> str:
+    """RSA-encrypt a string in 53-char chunks (tpEncrypt.js getSignature)."""
+    return "".join(_rsa_block(s[o:o + 53].encode(), n_hex, e_hex)
+                   for o in range(0, len(s), 53))
+
+
+def _aes128(data: bytes, key: str, iv: str, decrypt: bool = False) -> bytes:
+    """AES-128-CBC/PKCS7 via the system openssl (stdlib has no AES). key/iv are
+    the 16-char numeric strings used as raw bytes, as CryptoJS does."""
+    args = [OPENSSL, "enc", "-aes-128-cbc", "-K", key.encode().hex(),
+            "-iv", iv.encode().hex(), "-a", "-A"]
+    if decrypt:
+        args.insert(2, "-d")
+    p = subprocess.run(args, input=data, capture_output=True, timeout=8)
+    return p.stdout
+
+
+def _tplink_attempt(base: str, hs, user: str, pw: str):
+    """One encrypted login attempt. Returns (ok, remaining, raw_errorcode)."""
+    (pwd_n, pwd_e), (sgn_n, sgn_e), seq = hs
+    enc_pwd = _rsa_block(pw.encode(), pwd_n, pwd_e)
+    aes_key = "".join(str(secrets.randbelow(10)) for _ in range(16))
+    aes_iv = "".join(str(secrets.randbelow(10)) for _ in range(16))
+    data_plain = f"operation=login&password={enc_pwd}"
+    enc_data = _aes128(data_plain.encode(), aes_key, aes_iv).decode().strip()
+    if not enc_data:
+        return False, None, "aes-error"
+    h = hashlib.md5((user + pw).encode()).hexdigest()
+    sign = _rsa_sign(f"k={aes_key}&i={aes_iv}&h={h}&s={seq + len(enc_data)}",
+                     sgn_n, sgn_e)
+    try:
+        resp = _tplink_post(base, "login", {"sign": sign, "data": enc_data})
+    except Exception as ex:  # noqa: BLE001
+        return False, None, type(ex).__name__.lower()
+    info: dict = {}
+    body = resp.get("data") if isinstance(resp, dict) else None
+    if body:
+        try:
+            dec = _aes128(body.encode(), aes_key, aes_iv, decrypt=True)
+            info = json.loads(dec.decode("utf-8", "ignore") or "{}")
+        except Exception:  # noqa: BLE001
+            info = {}
+    d = info.get("data", {}) if isinstance(info, dict) else {}
+    ok = bool((isinstance(resp, dict) and resp.get("success"))
+              or (isinstance(info, dict) and info.get("success"))
+              or (isinstance(d, dict) and d.get("stok")))
+    remaining = None
+    if isinstance(d, dict) and "attemptsAllowed" in d and "failureCount" in d:
+        try:
+            remaining = int(d["attemptsAllowed"]) - int(d["failureCount"])
+        except (TypeError, ValueError):
+            remaining = None
+    err = (info.get("errorcode") if isinstance(info, dict) else None) or ""
+    return ok, remaining, str(err)
+
+
+def _tplink_check(jid: str, ip: str, ports, pairs: list[dict]):
+    """If `ip` is a TP-Link encrypted-login router, verify the user's pairs
+    against it and return the number of findings; otherwise return None so the
+    caller falls back to the generic Basic-auth / form logic."""
+    web = [p for p in ports if p in _HTTP_PORTS or p in (80, 443)]
+    if not web:
+        return None
+    # Prefer HTTPS (the cgi endpoint redirects http→https anyway).
+    cand = ([(p, "https") for p in web if p in _HTTPS_PORTS]
+            + [(p, "http") for p in web if p not in _HTTPS_PORTS])
+    base = hs = None
+    for port, scheme in cand:
+        b = _tplink_base(ip, port, scheme)
+        hs = _tplink_handshake(b)
+        if hs:
+            base = b
+            used_port = port
+            break
+    if not hs:
+        return None  # not this firmware
+    if not OPENSSL:
+        log.log(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход), но нет "
+                "openssl для AES → проверить не могу, пропуск", "пароли")
+        return 0
+    log.log(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход AX/Archer), "
+            f"пробую до {min(len(pairs), _TPLINK_MAX_TRIES)} пар(ы) осторожно", "пароли")
+    found = 0
+    for i, p in enumerate(pairs[:_TPLINK_MAX_TRIES]):
+        _check_cancel()
+        user = (p.get("user") or "admin").strip() or "admin"
+        pw = p.get("password") or ""
+        ok, remaining, err = _tplink_attempt(base, hs, user, pw)
+        if ok:
+            name = (p.get("name") or "").strip()
+            log.log(f"{ip}:{used_port} — ПОДОШЁЛ логин «{user}» на роутере TP-Link"
+                    + (f" (строка {name})" if name else ""), "пароли")
+            db.add_finding(
+                ip, "high", "Пароль",
+                f"Подошёл ваш пароль на роутере TP-Link — порт {used_port}",
+                f"Веб-панель роутера приняла вход «{user}» из вашей таблицы "
+                "паролей (шифрованный вход TP-Link).",
+                "Смените пароль роутера на длинный и уникальный.")
+            found = 1
+            break
+        tail = f", осталось попыток ~{remaining}" if remaining is not None else ""
+        log.log(f"{ip}:{used_port} — логин «{user}» не подошёл "
+                f"({err or 'login failed'}{tail})", "пароли")
+        # Stop well before the router locks the admin account.
+        if remaining is not None and remaining <= _TPLINK_KEEP_FREE:
+            log.log(f"{ip}:{used_port} — осталось мало попыток до блокировки "
+                    f"(~{remaining}), останавливаю проверку роутера, чтобы не "
+                    "заблокировать вход", "пароли")
+            break
+        # Re-fetch keys/seq for the next attempt (seq is single-use).
+        if i + 1 < min(len(pairs), _TPLINK_MAX_TRIES):
+            time.sleep(1.0)
+            hs = _tplink_handshake(base) or hs
+    return found
 
 
 def _parse_default_accounts(xml_text: str) -> int:

@@ -30,3 +30,7 @@ config.local.*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local reference material (saved device web UIs, not project source)
+/TEST/
+/test/
