@@ -210,6 +210,44 @@ main {
 .tab.active { color: var(--sky); }
 .tab.active svg { filter: drop-shadow(0 0 6px rgba(56,189,248,.5)); }
 
+/* ---- findings grouped by category ---- */
+.find-group { margin-bottom: 18px; }
+.find-head {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted); margin: 6px 2px 10px;
+}
+.find-head svg { width: 18px; height: 18px; }
+
+/* ---- ports page ---- */
+.ports-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.port-chip {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 9px; font-size: 14px; font-weight: 700; color: var(--text);
+}
+.port-chip i { font-style: normal; font-weight: 500; font-size: 12px; color: var(--muted); }
+
+/* ---- password table (settings) ---- */
+.pw-head, .pw-row { display: grid; grid-template-columns: 1fr 1fr 1fr 42px; gap: 8px; align-items: center; }
+.pw-head { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+.pw-row { margin-bottom: 8px; }
+.pw-row input {
+  width: 100%; background: var(--bg2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; font-size: 15px;
+}
+.pw-del {
+  height: 42px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface2); color: var(--red); font-size: 17px; cursor: pointer;
+}
+.pw-del:active { transform: scale(.93); }
+.pw-add {
+  margin-top: 4px; width: 100%; padding: 11px; border-radius: 10px;
+  border: 1px dashed var(--line); background: transparent; color: var(--sky);
+  font-weight: 800; font-size: 14px; cursor: pointer;
+}
+.pw-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
 /* ---- scale for the 800x480 device ---- */
 @media (max-width: 860px) {
   .modlist { gap: 8px; }

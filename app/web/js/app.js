@@ -29,9 +29,9 @@ const DTYPE_RU = { router: "роутер", camera: "камера", printer: "п�
 //       и кнопкой «Сканировать/Пересканировать» (scan — тип анализа).
 const MODULES = [
   { key: "devices", title: "Устройства", sub: "Кто в сети", accent: "var(--sky)", icon: "devices", go: "devices" },
-  { key: "ports", title: "Порты и сервисы", sub: "Что открыто", accent: "var(--violet)", icon: "ports", go: "devices" },
+  { key: "ports", title: "Порты и сервисы", sub: "Какие порты открыты", accent: "var(--violet)", icon: "ports", go: "ports" },
   { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln", cat: "Уязвимость" },
-  { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", scan: "full", cat: "Опасный сервис" },
+  { key: "risky", title: "Опасные сервисы", sub: "Telnet, FTP, SMB, NetBIOS, RDP, UPnP, RTSP", accent: "var(--orange)", icon: "alert", scan: "full", cat: "Опасный сервис" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes", cat: "Изменение" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router", cat: "Роутер" },
   { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi" },
@@ -124,6 +124,7 @@ function show(tab) {
   const v = $("#view");
   if (tab === "dashboard") v.innerHTML = viewDashboard();
   else if (tab === "devices") v.innerHTML = viewDevices();
+  else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
@@ -174,8 +175,6 @@ function viewDevices() {
   if (!state.hosts.length) return emptyBlock(I.devices, "Устройств пока нет", "Запустите сканирование сети на экране «Обзор».");
   const hosts = [...state.hosts].sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
   const cards = hosts.map((h) => {
-    const svc = state.services.filter((s) => s.ip === h.ip);
-    const ports = svc.map((s) => s.port).sort((a, b) => a - b).join(", ");
     const title = h.name || h.hostname || h.vendor || "Устройство";
     const online = !!h.online;
     const dt = DTYPE_RU[h.dtype] || "";
@@ -185,13 +184,44 @@ function viewDevices() {
       <div class="body">
         <div class="l1">${esc(title)}${dt ? `<span class="dtype">${dt}</span>` : ""}${h.known ? `<span class="kbadge">своё</span>` : ""}</div>
         <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
-        ${ports ? `<div class="l2">порты: ${esc(ports)}</div>` : `<div class="l2" style="opacity:.6">${online ? "порты не сканировались" : "офлайн"}</div>`}
       </div>
       <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="Изменить">${I.pencil}</button>
     </div>`;
   }).join("");
   const onCount = hosts.filter((h) => h.online).length;
   return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${cards}</div>`;
+}
+
+// Ports page: per-device open ports, with a button to run (or re-run) the port
+// scan. Reached from the "Порты" tile; distinct from the Devices inventory.
+function viewPorts() {
+  const scanning = state.scanning;
+  const withPorts = state.hosts
+    .map((h) => ({ h, ports: state.services.filter((s) => s.ip === h.ip).sort((a, b) => a.port - b.port) }))
+    .filter((x) => x.ports.length);
+  const btnLbl = scanning ? "Идёт сканирование…" : (withPorts.length ? "Пересканировать порты" : "Сканировать порты");
+  const cards = withPorts.length
+    ? withPorts.map(({ h, ports }) => {
+        const title = h.name || h.hostname || h.vendor || "Устройство";
+        const rows = ports.map((s) => `<span class="port-chip">${s.port}${s.name ? `<i>${esc(s.name)}</i>` : ""}</span>`).join("");
+        return `<div class="card dev" style="--accent:var(--violet)">
+          <span class="lead">${I.ports}</span>
+          <div class="body">
+            <div class="l1">${esc(title)}</div>
+            <div class="l2">${esc(h.ip)}</div>
+            <div class="ports-wrap">${rows}</div>
+          </div>
+        </div>`;
+      }).join("")
+    : `<div class="empty">${I.ports}<div style="font-size:17px;font-weight:700;margin-top:10px">Порты ещё не проверялись</div><div style="margin-top:6px">Нажмите «Сканировать порты», чтобы проверить открытые порты найденных устройств.</div></div>`;
+  return `<div class="wrap">
+    <div class="mod-top">
+      <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.ports}<span>Порты и сервисы${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
+    </div>
+    <button class="hero" id="portScan" ${scanning ? "disabled" : ""} style="margin:12px 0"><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
+    ${cards}
+  </div>`;
 }
 
 function viewSettings() {
@@ -232,6 +262,22 @@ function viewSettings() {
       <div class="hint">Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).</div>
     </div>
 
+    <div class="set-section">
+      <div class="set-head">${I.key}<span>Свои заводские пароли</span></div>
+      <div class="hint">При проверке паролей прибор также пробует эти пары на веб-панелях устройств (HTTP Basic-auth, по одной попытке). Добавляйте сюда дефолтные логины новых устройств — без изменения кода.</div>
+      <div class="pw-head"><span>Устройство</span><span>Логин</span><span>Пароль</span><span></span></div>
+      <div id="pwTable">${pwRows(s.pw_custom || [])}</div>
+      <button class="pw-add" id="pwAdd">+ Добавить строку</button>
+    </div>
+
+    <div class="set-section">
+      <div class="set-head">${I.target}<span>Экран</span></div>
+      <button class="hero" id="calibBtn" style="background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
+        <span class="ic">${I.target}</span>
+        <span>Калибровка тача<span class="sub">если касание промахивается мимо точки</span></span>
+      </button>
+    </div>
+
     <div class="btn-row">
       <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
       <button class="hero" id="setTest" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">Отправить тест</button>
@@ -240,9 +286,24 @@ function viewSettings() {
   </div>`;
 }
 
+function pwRows(list) {
+  if (!list || !list.length) return `<div class="pw-empty">Пока пусто — добавьте строку ниже.</div>`;
+  return list.map((e, i) => `<div class="pw-row" data-i="${i}">
+    <input type="text" class="pw-name" value="${esc(e.name || "")}" placeholder="роутер X">
+    <input type="text" class="pw-user" value="${esc(e.user || "")}" placeholder="admin">
+    <input type="text" class="pw-pass" value="${esc(e.password || "")}" placeholder="admin">
+    <button class="pw-del" data-i="${i}" aria-label="Удалить">✕</button>
+  </div>`).join("");
+}
+
 function collectSettings() {
   const val = (id) => { const e = $("#" + id); return e ? e.value : undefined; };
   const chk = (id) => { const e = $("#" + id); return e ? e.checked : undefined; };
+  const pw_custom = [...document.querySelectorAll(".pw-row")].map((r) => ({
+    name: r.querySelector(".pw-name").value.trim(),
+    user: r.querySelector(".pw-user").value.trim(),
+    password: r.querySelector(".pw-pass").value,
+  })).filter((e) => e.user || e.password);
   return {
     sched_enabled: chk("schedEnabled"),
     sched_interval_min: parseInt(val("schedInterval"), 10),
@@ -253,7 +314,34 @@ function collectSettings() {
     notify_telegram_chat: val("tgChat"),
     notify_webhook_url: val("whUrl"),
     notify_min_sev: val("notifyMinSev"),
+    pw_custom,
   };
+}
+
+// Read password rows from the DOM WITHOUT dropping blank ones (editing path).
+function pwRowsRaw() {
+  return [...document.querySelectorAll(".pw-row")].map((r) => ({
+    name: r.querySelector(".pw-name").value,
+    user: r.querySelector(".pw-user").value,
+    password: r.querySelector(".pw-pass").value,
+  }));
+}
+
+// Add/remove password rows: capture the whole form first so unsaved edits in
+// other fields survive the re-render, then mutate the list and redraw.
+function pwAdd() {
+  const s = collectSettings();
+  s.pw_custom = [...pwRowsRaw(), { name: "", user: "", password: "" }];
+  state.settings = { ...state.settings, ...s };
+  show("settings");
+}
+function pwDel(i) {
+  const s = collectSettings();
+  const arr = pwRowsRaw();
+  arr.splice(i, 1);
+  s.pw_custom = arr;
+  state.settings = { ...state.settings, ...s };
+  show("settings");
 }
 
 function setMsg(t, cls) { const e = $("#setMsg"); if (e) { e.textContent = t; e.className = "set-msg " + (cls || ""); } }
@@ -326,10 +414,19 @@ function findingCard(f) {
   </div>`;
 }
 
+// Findings grouped under a header per category, so each finding is tied to the
+// module it came from.
+const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "Изменение"];
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "Изменение": "diff" };
+
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
-  const cards = state.findings.map(findingCard).join("");
-  return `<div class="wrap"><div class="section-title">${I.alert}<span>Находки — ${state.findings.length}</span></div>${cards}</div>`;
+  const groups = {};
+  state.findings.forEach((f) => { const c = f.category || "Прочее"; (groups[c] = groups[c] || []).push(f); });
+  const cats = [...FIND_ORDER.filter((c) => groups[c]), ...Object.keys(groups).filter((c) => !FIND_ORDER.includes(c))];
+  const html = cats.map((c) =>
+    `<div class="find-group"><div class="find-head">${I[FIND_ICON[c]] || I.alert}<span>${esc(c)} — ${groups[c].length}</span></div>${groups[c].map(findingCard).join("")}</div>`).join("");
+  return `<div class="wrap"><div class="section-title">${I.alert}<span>Находки — ${state.findings.length}</span></div>${html}</div>`;
 }
 
 function openModule(key) { state.module = key; show("module"); }
@@ -371,11 +468,7 @@ function viewAbout() {
       <div class="info-row"><span>Подсеть</span><b>${esc(i.subnet || "—")}</b></div>
       <div class="info-row" style="border:none"><span>Шлюз</span><b>${esc(i.gateway || "—")}</b></div>
     </div>
-    <button class="hero" id="calibBtn" style="background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
-      <span class="ic">${I.target}</span>
-      <span>Калибровка тача<span class="sub">если касание промахивается мимо точки</span></span>
-    </button>
-    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети.</div>
+    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
   </div>`;
 }
 
@@ -386,7 +479,7 @@ function emptyBlock(icon, title, sub) {
 /* ---------- wiring ---------- */
 function wire() {
   const btn = $("#scanBtn");
-  if (btn) btn.addEventListener("click", () => startScan("full"));
+  if (btn) btn.addEventListener("click", () => startScan("discovery"));
   document.querySelectorAll(".row-hit").forEach((t) => t.addEventListener("click", () => {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
@@ -406,6 +499,12 @@ function wire() {
   });
   const sv = $("#setSave"); if (sv) sv.addEventListener("click", saveSettings);
   const ts = $("#setTest"); if (ts) ts.addEventListener("click", testNotify);
+  const pa = $("#pwAdd"); if (pa) pa.addEventListener("click", pwAdd);
+  document.querySelectorAll(".pw-del").forEach((b) =>
+    b.addEventListener("click", () => pwDel(parseInt(b.dataset.i, 10))));
+
+  // ports page scan button
+  const ps = $("#portScan"); if (ps) ps.addEventListener("click", () => { if (state.scanning) return; startScan("ports", "ports"); });
 
   // device edit buttons (present only on the devices tab)
   document.querySelectorAll(".dev-edit").forEach((b) =>
@@ -517,7 +616,9 @@ async function startScan(type, after) {
   await refreshData();
   setStatus();
   if (after === "module" && state.module) show("module");
-  else show(type === "full" ? "devices" : "dashboard");
+  else if (after === "ports") show("ports");
+  else if (type === "discovery" || type === "full") show("devices");
+  else show("dashboard");
 }
 
 async function stopScan() {

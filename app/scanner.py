@@ -8,12 +8,16 @@ Scans run as background jobs tracked in an in-memory registry; results are
 persisted to the SQLite database.
 """
 
+import base64
 import json
 import random
 import shutil
+import ssl
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -521,7 +525,77 @@ def _password_check(jid: str, target: str | None) -> int:
         xml = _nmap(["-sV", "--script", "http-default-accounts",
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
         found += _parse_default_accounts(xml)
+
+    # Also try the user's own credential table (editable in Settings) against
+    # Basic-auth web panels — lets the user add new devices' defaults without
+    # touching code. One attempt per pair per panel, Basic-auth only.
+    pairs = db.get_settings().get("pw_custom") or []
+    if pairs:
+        _set(jid, step="Проверка своих паролей…", progress=92)
+        found += _custom_cred_check(jid, hosts, pairs)
     return found
+
+
+_HTTPS_PORTS = {443, 8443}
+
+
+def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
+    """Try user-supplied login:password pairs on HTTP Basic-auth panels."""
+    pairs = [p for p in pairs if (p.get("user") or p.get("password"))][:50]
+    if not pairs:
+        return 0
+    found = 0
+    for h in hosts:
+        ip = h.get("ip")
+        if not ip:
+            continue
+        _check_cancel()
+        ports = sorted({s["port"] for s in db.list_services(ip)
+                        if s["port"] in _HTTP_PORTS or "http" in (s.get("name") or "")})
+        for port in ports:
+            scheme = "https" if port in _HTTPS_PORTS else "http"
+            if not _basic_protected(ip, port, scheme):
+                continue  # only panels that actually use Basic auth
+            for p in pairs:
+                _check_cancel()
+                user = (p.get("user") or "").strip()
+                pw = p.get("password") or ""
+                if _basic_ok(ip, port, scheme, user, pw):
+                    name = (p.get("name") or "").strip()
+                    who = f"«{name}» " if name else ""
+                    db.add_finding(
+                        ip, "high", "Пароль",
+                        f"Подошёл ваш пароль на веб-панели — порт {port}",
+                        f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
+                        "Смените логин и пароль на этом устройстве.")
+                    found += 1
+                    break  # one hit per panel is enough
+    return found
+
+
+def _basic_protected(ip: str, port: int, scheme: str) -> bool:
+    url = f"{scheme}://{ip}:{port}/"
+    ctx = ssl._create_unverified_context() if scheme == "https" else None
+    try:
+        urllib.request.urlopen(url, timeout=5, context=ctx)
+        return False  # answered without auth → not Basic-protected
+    except urllib.error.HTTPError as e:
+        wa = (e.headers.get("WWW-Authenticate", "") or "").lower()
+        return e.code == 401 and "basic" in wa
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _basic_ok(ip: str, port: int, scheme: str, user: str, pw: str) -> bool:
+    url = f"{scheme}://{ip}:{port}/"
+    token = base64.b64encode(f"{user}:{pw}".encode()).decode()
+    req = urllib.request.Request(url, headers={"Authorization": "Basic " + token})
+    ctx = ssl._create_unverified_context() if scheme == "https" else None
+    try:
+        with urllib.request.urlopen(req, timeout=5, context=ctx) as r:
+            return 200 <= getattr(r, "status", 200) < 400
+    except Exception:  # noqa: BLE001 - HTTPError (401/403) or network issue → no
+        return False
 
 
 def _parse_default_accounts(xml_text: str) -> int:

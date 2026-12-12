@@ -271,6 +271,7 @@ _SETTINGS_DEFAULTS = {
     "notify_telegram_chat": "",
     "notify_webhook_url": "",
     "notify_min_sev": "medium",       # info | low | medium | high
+    "pw_custom": [],                  # user-maintained [{name,user,password}] list
 }
 
 
