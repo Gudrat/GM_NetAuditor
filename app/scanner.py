@@ -25,7 +25,13 @@ NMCLI = shutil.which("nmcli")
 # ---- job registry ----------------------------------------------------------
 
 _JOBS: dict[str, dict] = {}
+_PROCS: dict[str, subprocess.Popen] = {}   # live nmap process per job (for stop)
 _JLOCK = threading.Lock()
+_CUR = threading.local()                   # current job id of the running thread
+
+
+class _Cancelled(Exception):
+    """Raised inside a scan thread when the user requested a stop."""
 
 
 def start_job(jtype: str, target: str | None = None) -> str:
@@ -33,7 +39,7 @@ def start_job(jtype: str, target: str | None = None) -> str:
     job = {
         "id": jid, "type": jtype, "target": target, "status": "running",
         "progress": 0, "step": "Запуск…", "started": time.time(),
-        "finished": None, "summary": "", "nmap": bool(NMAP),
+        "finished": None, "summary": "", "nmap": bool(NMAP), "cancel": False,
     }
     with _JLOCK:
         _JOBS[jid] = job
@@ -52,6 +58,34 @@ def any_running() -> bool:
         return any(j.get("status") == "running" for j in _JOBS.values())
 
 
+def request_stop(jid: str) -> bool:
+    """Ask a running scan to stop: set its flag and kill its nmap process."""
+    with _JLOCK:
+        job = _JOBS.get(jid)
+        if job:
+            job["cancel"] = True
+        proc = _PROCS.get(jid)
+    if proc:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    return bool(job)
+
+
+def _cancelled(jid: str | None) -> bool:
+    if not jid:
+        return False
+    with _JLOCK:
+        j = _JOBS.get(jid)
+        return bool(j and j.get("cancel"))
+
+
+def _check_cancel() -> None:
+    if _cancelled(getattr(_CUR, "jid", None)):
+        raise _Cancelled()
+
+
 def _set(jid, **kw):
     with _JLOCK:
         if jid in _JOBS:
@@ -59,6 +93,7 @@ def _set(jid, **kw):
 
 
 def _run_job(jid: str) -> None:
+    _CUR.jid = jid
     job = get_job(jid)
     try:
         jtype = job["type"]
@@ -89,9 +124,14 @@ def _run_job(jid: str) -> None:
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
+    except _Cancelled:
+        _set(jid, status="cancelled", step="Остановлено",
+             summary="Сканирование остановлено")
     except Exception as e:  # noqa: BLE001 - surface any engine error to UI
         _set(jid, status="error", step="Ошибка", summary=str(e))
     finally:
+        with _JLOCK:
+            _PROCS.pop(jid, None)
         _set(jid, progress=100, finished=time.time())
         db.record_scan(get_job(jid))
 
@@ -201,6 +241,7 @@ def _scan_ports(jid: str, target: str | None, fast: bool = False) -> int:
     for i, ip in enumerate(targets):
         if not ip:
             continue
+        _check_cancel()
         if NMAP:
             services = _nmap_ports_fast(ip) if fast else _nmap_services(ip)
         else:
@@ -290,6 +331,7 @@ def _vuln_scan(jid: str, target: str | None) -> int:
     for i, ip in enumerate(targets):
         if not ip:
             continue
+        _check_cancel()
         ports = [str(s["port"]) for s in db.list_services(ip)]
         if not ports:
             continue
@@ -468,6 +510,7 @@ def _password_check(jid: str, target: str | None) -> int:
     for i, ip in enumerate(targets):
         if not ip:
             continue
+        _check_cancel()
         ports = sorted({s["port"] for s in db.list_services(ip)
                         if s["port"] in _HTTP_PORTS
                         or "http" in (s.get("name") or "")})
@@ -1000,8 +1043,24 @@ def _wifi_findings(nets: list[dict]) -> int:
 # ---- nmap helpers ----------------------------------------------------------
 
 def _nmap(args: list[str]) -> str:
-    proc = subprocess.run([NMAP, *args], capture_output=True, text=True, timeout=600)
-    return proc.stdout
+    jid = getattr(_CUR, "jid", None)
+    _check_cancel()
+    proc = subprocess.Popen([NMAP, *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True)
+    if jid:
+        with _JLOCK:
+            _PROCS[jid] = proc
+    try:
+        out, _ = proc.communicate(timeout=600)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+    finally:
+        if jid:
+            with _JLOCK:
+                _PROCS.pop(jid, None)
+    _check_cancel()  # a stop during the run terminates the proc → bail here
+    return out or ""
 
 
 def _parse_hosts(xml_text: str) -> list[dict]:

@@ -93,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
             jid = scanner.start_job(jtype, target)
             self._send_json({"job_id": jid})
             return
+        if path.startswith("/api/jobs/") and path.endswith("/stop"):
+            jid = path[len("/api/jobs/"):-len("/stop")]
+            self._send_json({"ok": scanner.request_stop(jid)})
+            return
         if path == "/api/calib":
             data = self._read_json()
             points = data.get("points") or []

@@ -185,6 +185,17 @@ main {
 .set-msg.ok { color: var(--green); }
 .set-msg.err { color: var(--red); }
 
+/* ---- module page ---- */
+.mod-top { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.mod-back { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.mod-back svg { width: 22px; height: 22px; transform: rotate(180deg); }
+.mod-back:active { transform: scale(.93); }
+
+/* ---- stop scanning button ---- */
+.stopbtn { margin-top: 10px; width: 100%; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line)); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); font-weight: 700; font-size: 15px; font-family: inherit; cursor: pointer; }
+.stopbtn:active { transform: scale(.99); }
+.stopbtn:disabled { opacity: .6; cursor: default; }
+
 /* ---- bottom tab bar ---- */
 .tabbar {
   flex: 0 0 auto; display: flex; border-top: 1px solid var(--line);

@@ -24,15 +24,18 @@ const I = {
 const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство" };
 
 /* ---------- module tiles ---------- */
+// go  — плитка открывает готовый экран (устройства);
+// cat — плитка открывает страницу модуля с последними находками этой категории
+//       и кнопкой «Сканировать/Пересканировать» (scan — тип анализа).
 const MODULES = [
   { key: "devices", title: "Устройства", sub: "Кто в сети", accent: "var(--sky)", icon: "devices", go: "devices" },
   { key: "ports", title: "Порты и сервисы", sub: "Что открыто", accent: "var(--violet)", icon: "ports", go: "devices" },
-  { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln" },
-  { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
-  { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes" },
-  { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router" },
-  { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi" },
-  { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
+  { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln", cat: "Уязвимость" },
+  { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", scan: "full", cat: "Опасный сервис" },
+  { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes", cat: "Изменение" },
+  { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router", cat: "Роутер" },
+  { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi" },
+  { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
 
 const TABS = [
@@ -43,7 +46,7 @@ const TABS = [
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard" };
+const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard", module: null, currentJob: null };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -123,6 +126,7 @@ function show(tab) {
   else if (tab === "devices") v.innerHTML = viewDevices();
   else if (tab === "findings") v.innerHTML = viewFindings();
   else if (tab === "settings") v.innerHTML = viewSettings();
+  else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "about") v.innerHTML = viewAbout();
   wire();
   v.scrollTop = 0;
@@ -131,16 +135,16 @@ function show(tab) {
 /* ---------- views ---------- */
 function viewDashboard() {
   const prog = state.scanning
-    ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">Запуск…</div></div>`
+    ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">Запуск…</div><button class="stopbtn" id="stopBtn">Остановить сканирование</button></div>`
     : "";
   const tiles = MODULES.map((m) => {
     let badge = "";
-    if (m.soon) badge = `<span class="row-badge soon">${m.soon}</span>`;
-    else if (m.key === "devices" || m.key === "ports") {
+    if (m.go) {
       const n = m.key === "devices" ? state.hosts.length : state.services.length;
       if (n) badge = `<span class="row-badge">${n}</span>`;
-    } else if (m.key === "risky" || m.key === "vuln") {
-      if (state.findings.length) badge = `<span class="row-badge">${state.findings.length}</span>`;
+    } else if (m.cat) {
+      const n = state.findings.filter((f) => f.category === m.cat).length;
+      if (n) badge = `<span class="row-badge">${n}</span>`;
     }
     // Only the left plate (.row-hit) is a tap target — the rest of the row is
     // inert so a finger can scroll the list without triggering a module.
@@ -307,23 +311,50 @@ function editDevice(ip) {
   });
 }
 
+function findingCard(f) {
+  const sev = ["high", "medium", "low"].includes(f.severity) ? f.severity : "low";
+  const name = f.severity === "info" ? "Инфо" : { high: "Высокий", medium: "Средний", low: "Низкий" }[sev];
+  return `<div class="card sev ${sev}">
+    <div class="body">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+        <span class="sev-tag ${sev}">${name}</span>
+        <span class="l1">${esc(f.title)}</span>
+      </div>
+      <div class="l2" style="white-space:normal">${f.ip ? esc(f.ip) + " · " : ""}${esc(f.detail || "")}</div>
+      ${f.recommendation ? `<div class="rec">→ ${esc(f.recommendation)}</div>` : ""}
+    </div>
+  </div>`;
+}
+
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
-  const cards = state.findings.map((f) => {
-    const sev = ["high", "medium", "low"].includes(f.severity) ? f.severity : "low";
-    const name = f.severity === "info" ? "Инфо" : { high: "Высокий", medium: "Средний", low: "Низкий" }[sev];
-    return `<div class="card sev ${sev}">
-      <div class="body">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
-          <span class="sev-tag ${sev}">${name}</span>
-          <span class="l1">${esc(f.title)}</span>
-        </div>
-        <div class="l2" style="white-space:normal">${f.ip ? esc(f.ip) + " · " : ""}${esc(f.detail || "")}</div>
-        ${f.recommendation ? `<div class="rec">→ ${esc(f.recommendation)}</div>` : ""}
-      </div>
-    </div>`;
-  }).join("");
+  const cards = state.findings.map(findingCard).join("");
   return `<div class="wrap"><div class="section-title">${I.alert}<span>Находки — ${state.findings.length}</span></div>${cards}</div>`;
+}
+
+function openModule(key) { state.module = key; show("module"); }
+
+// A module page: shows the LAST results of this module and a button to run
+// (or re-run) its scan — tapping a tile never starts a scan by surprise.
+function viewModule(key) {
+  const m = MODULES.find((x) => x.key === key);
+  if (!m) return viewDashboard();
+  const items = state.findings.filter((f) => f.category === m.cat);
+  const scanning = state.scanning;
+  const btn = scanning
+    ? `<span class="ic">${I.radar}</span><span>Идёт сканирование…</span>`
+    : `<span class="ic">${I.radar}</span><span>${items.length ? "Пересканировать" : "Сканировать"}<span class="sub">${esc(m.sub)}</span></span>`;
+  const body = items.length
+    ? items.map(findingCard).join("")
+    : `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">Пока нет данных</div><div style="margin-top:6px">Нажмите «Сканировать», чтобы проверить.</div></div>`;
+  return `<div class="wrap">
+    <div class="mod-top">
+      <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I[m.icon]}<span>${esc(m.title)}${items.length ? ` — ${items.length}` : ""}</span></div>
+    </div>
+    <button class="hero" id="modScan" ${scanning ? "disabled" : ""} style="margin:12px 0">${btn}</button>
+    ${body}
+  </div>`;
 }
 
 function viewAbout() {
@@ -359,10 +390,8 @@ function wire() {
   document.querySelectorAll(".row-hit").forEach((t) => t.addEventListener("click", () => {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
-    if (m.soon) { toast(`Модуль «${m.title}» появится в ${m.soon}`); return; }
-    if (m.warn) { confirmRun(m.title, m.warn, () => startScan(m.scan)); return; }
-    if (m.scan) { startScan(m.scan); return; }
-    show(m.go);
+    if (m.go) { show(m.go); return; }
+    openModule(m.key);   // open the module page with last data; scan is inside
   }));
   const cb = $("#calibBtn");
   if (cb) cb.addEventListener("click", startCalibration);
@@ -381,6 +410,19 @@ function wire() {
   // device edit buttons (present only on the devices tab)
   document.querySelectorAll(".dev-edit").forEach((b) =>
     b.addEventListener("click", () => editDevice(b.dataset.edit)));
+
+  // module page: back + scan/rescan
+  const mb = $("#modBack"); if (mb) mb.addEventListener("click", () => show("dashboard"));
+  const mscan = $("#modScan"); if (mscan) mscan.addEventListener("click", () => {
+    if (state.scanning) return;
+    const m = MODULES.find((x) => x.key === state.module);
+    if (!m) return;
+    if (m.warn) { confirmRun(m.title, m.warn, () => startScan(m.scan, "module")); return; }
+    startScan(m.scan, "module");
+  });
+
+  // stop button (shown during scanning)
+  const stop = $("#stopBtn"); if (stop) stop.addEventListener("click", stopScan);
 }
 
 /* ---------- touch calibration ---------- */
@@ -460,7 +502,7 @@ function startCalibration() {
 }
 
 /* ---------- scanning ---------- */
-async function startScan(type) {
+async function startScan(type, after) {
   if (state.scanning) return;
   state.scanning = true; setStatus(); show("dashboard");
   try {
@@ -468,12 +510,25 @@ async function startScan(type) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type }),
     });
+    state.currentJob = job_id;
     await pollJob(job_id);
   } catch { toast("Ошибка запуска анализа"); }
-  state.scanning = false;
+  state.scanning = false; state.currentJob = null;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : ["vuln", "passwords", "changes", "router", "wifi"].includes(type) ? "findings" : "dashboard");
+  if (after === "module" && state.module) show("module");
+  else show(type === "full" ? "devices" : "dashboard");
+}
+
+async function stopScan() {
+  if (!state.currentJob) return;
+  const b = $("#stopBtn");
+  if (b) { b.disabled = true; b.textContent = "Останавливаю…"; }
+  try {
+    await api("/api/jobs/" + state.currentJob + "/stop", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+  } catch { /* ignore */ }
 }
 
 async function pollJob(jid) {
@@ -482,8 +537,9 @@ async function pollJob(jid) {
     const fill = $("#pfill"), lbl = $("#plbl");
     if (fill) fill.style.width = (j.progress || 0) + "%";
     if (lbl) lbl.textContent = (j.step || "") + (j.summary ? " · " + j.summary : "");
-    if (j.status === "done" || j.status === "error" || !j.status) {
+    if (j.status === "done" || j.status === "error" || j.status === "cancelled" || !j.status) {
       if (j.status === "error") toast("Ошибка: " + (j.summary || ""));
+      else if (j.status === "cancelled") toast("Сканирование остановлено");
       return;
     }
     await new Promise((r) => setTimeout(r, 900));
