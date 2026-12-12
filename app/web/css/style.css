@@ -87,6 +87,7 @@ main {
 .tile {
   position: relative; text-align: left;
   background: var(--surface); border: 1px solid var(--line);
+  color: var(--text); font-family: inherit;
   border-radius: var(--radius); padding: 16px; cursor: pointer;
   transition: transform .08s ease, border-color .15s ease, background .15s ease;
   min-height: 112px; display: flex; flex-direction: column; gap: 10px;
