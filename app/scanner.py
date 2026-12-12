@@ -835,6 +835,76 @@ def _wifi_is_open(sec: str) -> bool:
     return s in ("", "--", "NONE") or s == "OPEN"
 
 
+def _gateway_vendor() -> str | None:
+    return (_gateway_host() or {}).get("vendor")
+
+
+def _gateway_mac() -> str | None:
+    return (_gateway_host() or {}).get("mac")
+
+
+def _gateway_host() -> dict | None:
+    gw = netinfo.guess_gateway()
+    for h in db.list_hosts():
+        if h["ip"] == gw:
+            return h
+    return None
+
+
+def _mac_octets(mac: str | None) -> list[str] | None:
+    if not mac:
+        return None
+    parts = mac.replace("-", ":").upper().split(":")
+    return parts if len(parts) == 6 else None
+
+
+def _same_radio(a: str | None, b: str | None) -> bool:
+    """True if two BSSIDs almost certainly belong to the same physical AP.
+
+    Multi-BSSID routers emit several BSSIDs that share the middle octets and
+    differ only in the first octet (locally-administered bit) and/or the last
+    octet — e.g. 5C:A6:E6:DA:75:58 and 7A:A6:E6:DA:75:50. Matching the four
+    middle octets is an extremely strong signal of the same hardware.
+    """
+    oa, ob = _mac_octets(a), _mac_octets(b)
+    if not oa or not ob:
+        return False
+    return oa[1:5] == ob[1:5]
+
+
+def _same_brand(a: str | None, b: str | None) -> bool:
+    """True if two vendor strings look like the same manufacturer."""
+    if not a or not b:
+        return False
+    norm = lambda s: s.lower().split()[0].strip(",.")
+    return norm(a) == norm(b)
+
+
+def _signal_hint(sig: str) -> str:
+    try:
+        s = int(str(sig).strip())
+    except (TypeError, ValueError):
+        return ""
+    if s >= 70:
+        return "источник очень близко"
+    if s >= 45:
+        return "источник рядом"
+    return "источник, вероятно, поодаль"
+
+
+def _evil_twin_rec() -> str:
+    return (
+        "Защита (НЕ пытайтесь глушить чужую точку — это незаконно и не помогает): "
+        "1) включите на роутере WPA3 + защиту кадров управления (PMF/802.11w) — "
+        "тогда ваши устройства не перейдут на слабый двойник; "
+        "2) на телефонах/ПК «забудьте» открытые сети с этим именем и отключите "
+        "автоподключение к открытым сетям; "
+        "3) найдите источник по уровню сигнала и производителю (см. детали) и "
+        "обесточьте его; если он подключён к вашей сети — заблокируйте его MAC "
+        "на роутере."
+    )
+
+
 def _wifi_findings(nets: list[dict]) -> int:
     added = 0
     ours = next((n for n in nets if n["inuse"]), None)
@@ -869,22 +939,54 @@ def _wifi_findings(nets: list[dict]) -> int:
                            "Если роутер умеет WPA3 — включите режим WPA2/WPA3.")
             added += 1
 
-    # Evil-twin hint: another BSSID advertising the same SSID as ours.
+    # Evil-twin check: another BSSID advertising our SSID. Enrich with the
+    # twin's vendor (offline OUI), channel and signal, and try to tell "my own
+    # mesh/repeater" (same manufacturer as our AP/router) from a foreign AP.
     if ours and our_ssid:
+        our_oui = oui.lookup(ours["bssid"])
+        gw_vendor = _gateway_vendor()
+        gw_mac = _gateway_mac()
         for n in nets:
-            if n["ssid"] == our_ssid and n["bssid"] != ours["bssid"]:
-                open_twin = _wifi_is_open(n["security"])
-                extra = " (открытая!)" if open_twin else ""
-                sev = "high" if open_twin else "medium"
+            if n["ssid"] != our_ssid or n["bssid"] == ours["bssid"]:
+                continue
+            tw_vendor = oui.lookup(n["bssid"])
+            open_twin = _wifi_is_open(n["security"])
+            # Same physical router (virtual BSSID) or same manufacturer → yours.
+            mine = (_same_radio(n["bssid"], ours["bssid"])
+                    or _same_radio(n["bssid"], gw_mac)
+                    or _same_brand(tw_vendor, our_oui)
+                    or _same_brand(tw_vendor, gw_vendor))
+            chan = n.get("chan") or "?"
+            sig = n.get("signal") or "?"
+            vlabel = tw_vendor or "производитель неизвестен"
+            hint = _signal_hint(sig)
+            det = (f"BSSID {n['bssid']} ({vlabel}), канал {chan}, сигнал {sig}%"
+                   + (f" — {hint}" if hint else "")
+                   + f". Шифрование: {n['security'] or 'открытая'}.")
+            if open_twin:
                 db.add_finding(
-                    None, sev, "Wi-Fi",
-                    "Вторая точка с именем вашей сети",
-                    f"Точка {n['bssid']}{extra} вещает тот же SSID «{our_ssid}». "
-                    "Для mesh/репитера это нормально — но если вы такого не ставили, "
-                    "это может быть поддельная точка (evil twin).",
-                    "Убедитесь, что это ваш репитер/mesh. Чужая точка с вашим "
-                    "именем — смените имя и пароль Wi-Fi.")
-                added += 1
+                    None, "high", "Wi-Fi", "Открытый двойник вашей Wi-Fi сети",
+                    det + " Открытая точка с вашим именем — классический «злой "
+                    "двойник»: устройства могут подключиться к ней автоматически "
+                    "и трафик пойдёт через чужой роутер.",
+                    _evil_twin_rec())
+            elif mine:
+                db.add_finding(
+                    None, "info", "Wi-Fi",
+                    "Вторая точка вашей сети (похоже, ваш роутер/репитер)",
+                    det + " Это тот же роутер (другой диапазон или гостевая сеть) "
+                    "либо ваш mesh/репитер — как правило, норма.",
+                    "Если вы не ставили репитер/точку с этим именем — отнеситесь к "
+                    "ней как к чужой: " + _evil_twin_rec())
+            else:
+                db.add_finding(
+                    None, "medium", "Wi-Fi",
+                    "Вторая точка с именем вашей сети (не распознана как ваша)",
+                    det + " Производитель не совпадает с вашим роутером — возможно "
+                    "поддельная точка (evil twin), через которую могут красть "
+                    "данные.",
+                    _evil_twin_rec())
+            added += 1
 
     if not ours:
         db.add_finding(None, "info", "Wi-Fi", "Активная Wi-Fi сеть не определена",
