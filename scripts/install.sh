@@ -71,11 +71,40 @@ if grep -q 'mouseEmulation="yes"' "$RC"; then
 fi
 chown -R "$RUN_USER":"$RUN_USER" "$(dirname "$RC")"
 
+# --- trim background services for speed/RAM (512 MB Pi) ---------------------
+# This device is a single-purpose appliance, so a lot of the stock Raspberry
+# Pi OS background stack is dead weight. Disabling it speeds boot and frees
+# RAM/swap. All reversible (systemctl enable …). Set SKIP_TRIM=1 to skip.
+if [ "${SKIP_TRIM:-0}" != "1" ]; then
+  echo ">> Trimming unneeded services/timers (set SKIP_TRIM=1 to skip)…"
+  # services this appliance does not use
+  systemctl disable --now cups.service cups.socket cups.path 2>/dev/null || true
+  systemctl disable --now rpcbind.service rpcbind.socket 2>/dev/null || true
+  systemctl disable --now nfs-blkmap.service 2>/dev/null || true
+  systemctl disable --now bluetooth.service 2>/dev/null || true
+  systemctl disable --now wayvnc-control.service 2>/dev/null || true
+  systemctl disable --now avahi-daemon.service avahi-daemon.socket 2>/dev/null || true
+  # don't block boot waiting for the network; drop background apt/man-db work
+  systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+  systemctl disable --now apt-daily.timer apt-daily-upgrade.timer man-db.timer 2>/dev/null || true
+  # cloud-init is pointless on a standalone appliance
+  touch /etc/cloud/cloud-init.disabled 2>/dev/null || true
+  systemctl disable cloud-init-main.service cloud-init-local.service \
+    cloud-init-network.service cloud-config.service cloud-final.service 2>/dev/null || true
+  # drop the desktop panel / file manager from the labwc session (keep kanshi)
+  SYS_AU="/etc/xdg/labwc/autostart"
+  if [ -f "$SYS_AU" ] && grep -qE 'wf-panel-pi|pcmanfm' "$SYS_AU"; then
+    [ -f "$SYS_AU.netauditor.bak" ] || cp "$SYS_AU" "$SYS_AU.netauditor.bak"
+    grep -vE 'wf-panel-pi|pcmanfm' "$SYS_AU" > "$SYS_AU.tmp" && mv "$SYS_AU.tmp" "$SYS_AU"
+  fi
+fi
+
 # --- done -------------------------------------------------------------------
 IP="$(hostname -I | awk '{print $1}')"
 echo
 echo "Done. NetAuditor is running."
 echo "  On the device screen: starts in kiosk after reboot."
 echo "  From your LAN:        http://$IP:8080"
+echo "  System trimmed for speed/RAM (re-run with SKIP_TRIM=1 to keep it stock)."
 echo
 echo "Reboot to launch the on-screen kiosk:  sudo reboot"
