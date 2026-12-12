@@ -96,12 +96,92 @@ async function boot() {
     }
   } catch { setStatus("err"); }
   await refreshData();
+  _dataSig = dataSig();
   show("dashboard");
 }
 
 function tick() {
   const d = new Date();
   $("#clock").textContent = d.toTimeString().slice(0, 8);
+  syncActive();
+}
+
+/* ---------- shared live state (all clients see the same thing) ---------- */
+let _syncBusy = false;
+let _tickN = 0;
+let _dataSig = "";
+
+function dataSig() {
+  const f = state.findings || [];
+  let s = 0;
+  for (const x of f) s += (x.id || 0);
+  return [state.hosts.length, state.services.length, f.length, s].join(",");
+}
+
+async function refreshScanData() {
+  try {
+    const [h, f, s] = await Promise.all([
+      api("/api/hosts"), api("/api/findings"), api("/api/services"),
+    ]);
+    state.hosts = h; state.findings = f; state.services = s;
+  } catch { return false; }
+  const sig = dataSig();
+  if (sig !== _dataSig) { _dataSig = sig; return true; }
+  return false;
+}
+
+function updateProgress(job) {
+  const fill = $("#pfill"), lbl = $("#plbl");
+  if (fill) fill.style.width = (job.progress || 0) + "%";
+  if (lbl) lbl.textContent = (job.step || "") + (job.summary ? " · " + job.summary : "");
+}
+
+// Poll the shared scan state; adopt a scan started on any client, stream its
+// results in, and finish/route when it ends.
+async function syncActive() {
+  if (_syncBusy) return;
+  _syncBusy = true;
+  try {
+    _tickN++;
+    const r = await api("/api/active");
+    const job = r && r.job;
+    if (job) {
+      state.currentJob = job.id;
+      if (!state.scanning) {           // a scan just appeared (maybe elsewhere)
+        state.scanning = true; setStatus();
+        if (isScanTab() && !isInteracting()) liveRerender();
+      } else if (_tickN % 2 === 0) {   // stream results in (~every 2s)
+        const changed = await refreshScanData();
+        if (changed && isScanTab() && !isInteracting()) liveRerender();
+      }
+      updateProgress(job);
+    } else if (state.scanning) {        // scan finished
+      await finishScan();
+    } else if (_tickN % 4 === 0) {      // idle: catch out-of-band changes
+      const changed = await refreshScanData();
+      if (changed && isScanTab() && !isInteracting()) liveRerender();
+    }
+  } catch { /* keep last known state */ }
+  finally { _syncBusy = false; }
+}
+
+async function finishScan() {
+  let fin = null;
+  if (state.currentJob) { try { fin = await api("/api/jobs/" + state.currentJob); } catch { /* ignore */ } }
+  const after = state.afterRoute, type = state.afterType;
+  state.scanning = false; state.currentJob = null;
+  state.afterRoute = null; state.afterType = null;
+  await refreshData(); _dataSig = dataSig(); setStatus();
+  if (fin && fin.status === "error") toast("Ошибка: " + (fin.summary || ""));
+  else if (fin && fin.status === "cancelled") toast("Сканирование остановлено");
+  if (after != null || type) {         // this client started the scan → route
+    if (after === "module" && state.module) show("module");
+    else if (after === "ports") show("ports");
+    else if (type === "discovery" || type === "full") show("devices");
+    else show("dashboard");
+  } else if (!isInteracting()) {       // other client → just refresh in place
+    liveRerender();
+  }
 }
 
 function setStatus(forced) {
@@ -128,10 +208,8 @@ function renderTabs() {
     b.addEventListener("click", () => show(b.dataset.tab)));
 }
 
-function show(tab) {
-  state.tab = tab;
-  $("#tabbar").querySelectorAll(".tab").forEach((b) =>
-    b.classList.toggle("active", b.dataset.tab === tab));
+function renderView() {
+  const tab = state.tab;
   const v = $("#view");
   if (tab === "dashboard") v.innerHTML = viewDashboard();
   else if (tab === "devices") v.innerHTML = viewDevices();
@@ -143,7 +221,31 @@ function show(tab) {
   else if (tab === "logs") v.innerHTML = viewLogs();
   else if (tab === "about") v.innerHTML = viewAbout();
   wire();
-  v.scrollTop = 0;
+}
+
+function show(tab) {
+  state.tab = tab;
+  $("#tabbar").querySelectorAll(".tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.tab === tab));
+  renderView();
+  $("#view").scrollTop = 0;
+}
+
+// Re-render the current view in place, preserving scroll — for live updates
+// during a scan so results appear without yanking the user to the top.
+function liveRerender() {
+  const v = $("#view");
+  const top = v ? v.scrollTop : 0;
+  renderView();
+  const nv = $("#view");
+  if (nv) nv.scrollTop = top;
+}
+
+const LIVE_TABS = ["dashboard", "devices", "ports", "findings", "module"];
+function isScanTab() { return LIVE_TABS.includes(state.tab); }
+function isInteracting() {
+  // don't rebuild the DOM under the user's fingers
+  return document.body.classList.contains("kb-open") || !!window._modalOpen;
 }
 
 /* ---------- views ---------- */
@@ -814,6 +916,8 @@ function startCalibration() {
 /* ---------- scanning ---------- */
 async function startScan(type, after) {
   if (state.scanning) return;
+  state.afterRoute = after || null;
+  state.afterType = type;
   state.scanning = true; setStatus(); show("dashboard");
   try {
     const { job_id } = await api("/api/scan", {
@@ -821,15 +925,13 @@ async function startScan(type, after) {
       body: JSON.stringify({ type }),
     });
     state.currentJob = job_id;
-    await pollJob(job_id);
-  } catch { toast("Ошибка запуска анализа"); }
-  state.scanning = false; state.currentJob = null;
-  await refreshData();
-  setStatus();
-  if (after === "module" && state.module) show("module");
-  else if (after === "ports") show("ports");
-  else if (type === "discovery" || type === "full") show("devices");
-  else show("dashboard");
+    // The shared heartbeat (syncActive) now drives progress, streams results
+    // in, and finishes/routes when the job ends — so other clients follow too.
+  } catch {
+    toast("Ошибка запуска анализа");
+    state.scanning = false; state.afterRoute = null; state.afterType = null;
+    setStatus(); liveRerender();
+  }
 }
 
 async function stopScan() {
@@ -841,21 +943,6 @@ async function stopScan() {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
     });
   } catch { /* ignore */ }
-}
-
-async function pollJob(jid) {
-  while (true) {
-    const j = await api("/api/jobs/" + jid);
-    const fill = $("#pfill"), lbl = $("#plbl");
-    if (fill) fill.style.width = (j.progress || 0) + "%";
-    if (lbl) lbl.textContent = (j.step || "") + (j.summary ? " · " + j.summary : "");
-    if (j.status === "done" || j.status === "error" || j.status === "cancelled" || !j.status) {
-      if (j.status === "error") toast("Ошибка: " + (j.summary || ""));
-      else if (j.status === "cancelled") toast("Сканирование остановлено");
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 900));
-  }
 }
 
 /* ---------- confirm dialog (for sensitive actions) ---------- */
@@ -872,8 +959,10 @@ function confirmRun(title, text, onOk, okLabel) {
       </div>
     </div>`;
   document.body.appendChild(ov);
-  ov.querySelector("#cfCancel").addEventListener("click", () => ov.remove());
-  ov.querySelector("#cfOk").addEventListener("click", () => { ov.remove(); onOk(); });
+  window._modalOpen = true;
+  const close = () => { ov.remove(); window._modalOpen = false; };
+  ov.querySelector("#cfCancel").addEventListener("click", close);
+  ov.querySelector("#cfOk").addEventListener("click", () => { close(); onOk(); });
 }
 
 /* ---------- on-screen keyboard (the device has no physical keyboard) ---------- */

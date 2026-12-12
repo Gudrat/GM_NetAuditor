@@ -72,6 +72,16 @@ def any_running() -> bool:
         return any(j.get("status") == "running" for j in _JOBS.values())
 
 
+def active_job() -> dict | None:
+    """The currently running job (most recently started), or None. Lets every
+    client learn about a scan started elsewhere — shared live state."""
+    with _JLOCK:
+        running = [j for j in _JOBS.values() if j.get("status") == "running"]
+        if not running:
+            return None
+        return dict(max(running, key=lambda j: j.get("started", 0)))
+
+
 def request_stop(jid: str) -> bool:
     """Ask a running scan to stop: set its flag and kill its nmap process."""
     with _JLOCK:

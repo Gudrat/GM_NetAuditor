@@ -183,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(db.list_services())
         elif path == "/api/findings":
             self._send_json(db.list_findings())
+        elif path == "/api/active":
+            self._send_json({"job": scanner.active_job()})
         elif path == "/api/scans":
             self._send_json(db.list_scans())
         elif path == "/api/logs":
