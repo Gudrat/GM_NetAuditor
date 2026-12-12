@@ -14,6 +14,7 @@ const I = {
   target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
 };
 
 /* ---------- module tiles ---------- */
@@ -125,19 +126,26 @@ function viewDashboard() {
     : "";
   const tiles = MODULES.map((m) => {
     let badge = "";
-    if (m.soon) badge = `<span class="badge soon">${m.soon}</span>`;
+    if (m.soon) badge = `<span class="row-badge soon">${m.soon}</span>`;
     else if (m.key === "devices" || m.key === "ports") {
       const n = m.key === "devices" ? state.hosts.length : state.services.length;
-      if (n) badge = `<span class="badge">${n}</span>`;
+      if (n) badge = `<span class="row-badge">${n}</span>`;
     } else if (m.key === "risky" || m.key === "vuln") {
-      if (state.findings.length) badge = `<span class="badge">${state.findings.length}</span>`;
+      if (state.findings.length) badge = `<span class="row-badge">${state.findings.length}</span>`;
     }
-    return `<button class="tile" data-mod="${m.key}" style="--accent:${m.accent}">
+    // Only the left plate (.row-hit) is a tap target — the rest of the row is
+    // inert so a finger can scroll the list without triggering a module.
+    return `<div class="row" style="--accent:${m.accent}">
+      <button class="row-hit" data-mod="${m.key}" aria-label="${esc(m.title)}">
+        <span class="ico">${I[m.icon]}</span>
+      </button>
+      <div class="row-text">
+        <span class="t-title">${m.title}</span>
+        <span class="t-sub">${m.sub}</span>
+      </div>
       ${badge}
-      <span class="ico">${I[m.icon]}</span>
-      <span class="t-title">${m.title}</span>
-      <span class="t-sub">${m.sub}</span>
-    </button>`;
+      <span class="row-go">${I.chevron}</span>
+    </div>`;
   }).join("");
   return `<div class="wrap">
     <button class="hero" id="scanBtn" ${state.scanning ? "disabled" : ""}>
@@ -145,7 +153,7 @@ function viewDashboard() {
       <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"}</span></span>
     </button>
     ${prog}
-    <div class="grid">${tiles}</div>
+    <div class="modlist">${tiles}</div>
   </div>`;
 }
 
@@ -215,7 +223,7 @@ function emptyBlock(icon, title, sub) {
 function wire() {
   const btn = $("#scanBtn");
   if (btn) btn.addEventListener("click", () => startScan("full"));
-  document.querySelectorAll(".tile").forEach((t) => t.addEventListener("click", () => {
+  document.querySelectorAll(".row-hit").forEach((t) => t.addEventListener("click", () => {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
     if (m.soon) { toast(`Модуль «${m.title}» появится в ${m.soon}`); return; }
