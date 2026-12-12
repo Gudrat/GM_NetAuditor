@@ -23,7 +23,7 @@ const MODULES = [
   { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln" },
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes" },
-  { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", soon: "v1" },
+  { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
 
@@ -317,7 +317,7 @@ async function startScan(type) {
   state.scanning = false;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : ["vuln", "passwords", "changes"].includes(type) ? "findings" : "dashboard");
+  show(type === "full" ? "devices" : ["vuln", "passwords", "changes", "router"].includes(type) ? "findings" : "dashboard");
 }
 
 async function pollJob(jid) {

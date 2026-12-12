@@ -74,6 +74,9 @@ def _run_job(jid: str) -> None:
                                else "Заводских паролей не найдено"))
         elif jtype == "changes":
             _changes_scan(jid, target)  # sets its own summary
+        elif jtype == "router":
+            n = _router_check(jid, target)
+            _set(jid, summary=f"Проверок роутера: {n}")
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -563,6 +566,99 @@ def _diff_findings(base: dict, cur: dict) -> int:
                 "Проверьте, что сервис запущен вами; незнакомый порт может быть "
                 "признаком вредоноса.")
             added += 1
+    return added
+
+
+# ---- router / gateway hygiene ----------------------------------------------
+
+# Open ports that matter specifically on the gateway.
+_ROUTER_PORT_RULES = {
+    23:   ("high", "Telnet на роутере",
+           "Управление роутером по Telnet идёт без шифрования.",
+           "Отключите Telnet на роутере."),
+    21:   ("medium", "FTP на роутере",
+           "На роутере открыт FTP.",
+           "Отключите FTP на роутере, если не используете."),
+    80:   ("low", "Веб-панель роутера по HTTP",
+           "Админка роутера доступна по незашифрованному HTTP.",
+           "Открывайте админку роутера только по HTTPS."),
+    1900: ("medium", "UPnP на роутере",
+           "UPnP позволяет устройствам самим открывать порты наружу.",
+           "Отключите UPnP на роутере, если он не нужен."),
+}
+
+
+def _router_check(jid: str, target: str | None = None) -> int:
+    gw = target or netinfo.guess_gateway()
+    db.clear_findings("Роутер")
+    if not gw:
+        db.add_finding(None, "info", "Роутер", "Шлюз не определён",
+                       "Не удалось определить адрес роутера.",
+                       "Проверьте подключение прибора к сети.")
+        _set(jid, progress=90)
+        return 0
+
+    _set(jid, step=f"Сканирование роутера {gw}…", progress=25)
+    db.upsert_host(gw)
+    services = _nmap_ports_fast(gw) if NMAP else _mock_services(gw)
+    for s in services:
+        db.upsert_service(gw, s["port"], s.get("proto", "tcp"),
+                          s.get("name"), s.get("product"), s.get("version"))
+
+    found = 0
+    seen = {s["port"] for s in services}
+    for port, (sev, title, detail, rec) in _ROUTER_PORT_RULES.items():
+        if port in seen:
+            db.add_finding(gw, sev, "Роутер", f"{title} — порт {port}", detail, rec)
+            found += 1
+
+    ports = sorted(seen)
+    if NMAP and ports:
+        _set(jid, step="Проверки роутера…", progress=60)
+        xml = _nmap(["-sV", "--version-intensity", "2", *_SCAN_LIMITS,
+                     "--script", "http-default-accounts,ssl-enum-ciphers,http-methods",
+                     "-p", ",".join(str(p) for p in ports), "-oX", "-", gw])
+        found += _parse_router_nse(gw, xml)
+
+    if not found:
+        db.add_finding(gw, "info", "Роутер", "Явных проблем на роутере не найдено",
+                       f"Базовые проверки роутера {gw} пройдены.",
+                       "Регулярно обновляйте прошивку роутера.")
+    _set(jid, progress=95)
+    return found
+
+
+def _parse_router_nse(gw: str, xml_text: str) -> int:
+    if not xml_text.strip():
+        return 0
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return 0
+    added = 0
+    for host in root.findall("host"):
+        ports = host.find("ports")
+        if ports is None:
+            continue
+        for p in ports.findall("port"):
+            portid = p.get("portid")
+            for sc in p.findall("script"):
+                sid, out = sc.get("id", ""), sc.get("output", "") or ""
+                if sid == "http-default-accounts":
+                    for name, pair in _creds_from_output(out):
+                        dev = f"«{name}» " if name else ""
+                        db.add_finding(
+                            gw, "high", "Роутер", "Заводской пароль на роутере",
+                            f"Веб-панель роутера {dev}принимает заводской вход ({pair}).",
+                            "Срочно смените логин и пароль роутера.")
+                        added += 1
+                else:
+                    f = _vuln_finding(sid, out)
+                    if f:
+                        sev, title, detail, rec = f
+                        db.add_finding(gw, sev, "Роутер",
+                                       f"{title} — порт {portid}", detail, rec)
+                        added += 1
     return added
 
 
