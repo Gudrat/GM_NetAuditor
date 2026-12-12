@@ -8,6 +8,7 @@ Scans run as background jobs tracked in an in-memory registry; results are
 persisted to the SQLite database.
 """
 
+import json
 import random
 import shutil
 import subprocess
@@ -71,6 +72,8 @@ def _run_job(jid: str) -> None:
             n = _password_check(jid, target)
             _set(jid, summary=(f"Найдено заводских паролей: {n}" if n
                                else "Заводских паролей не найдено"))
+        elif jtype == "changes":
+            _changes_scan(jid, target)  # sets its own summary
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -134,13 +137,16 @@ def _mock_discover(subnet: str) -> list[dict]:
 
 # ---- port / service scan ---------------------------------------------------
 
-def _scan_ports(jid: str, target: str | None) -> int:
+def _scan_ports(jid: str, target: str | None, fast: bool = False) -> int:
     targets = [target] if target else [h["ip"] for h in db.list_hosts()]
     total = max(len(targets), 1)
     for i, ip in enumerate(targets):
         if not ip:
             continue
-        services = _nmap_services(ip) if NMAP else _mock_services(ip)
+        if NMAP:
+            services = _nmap_ports_fast(ip) if fast else _nmap_services(ip)
+        else:
+            services = _mock_services(ip)
         for s in services:
             db.upsert_service(ip, s["port"], s.get("proto", "tcp"),
                               s.get("name"), s.get("product"), s.get("version"))
@@ -148,8 +154,24 @@ def _scan_ports(jid: str, target: str | None) -> int:
     return total
 
 
+# nmap flags kept light on purpose: this runs on a 512 MB Pi alongside the
+# browser, so heavy version detection across many hosts would swap it to death.
+_SCAN_LIMITS = ["-T4", "--max-retries", "1", "--host-timeout", "90s"]
+
+
 def _nmap_services(ip: str) -> list[dict]:
-    xml = _nmap(["-sV", "--top-ports", "100", "-oX", "-", ip])
+    # -sV with low version intensity: a few probes, not the full battery.
+    xml = _nmap(["-sV", "--version-intensity", "2", "--top-ports", "100",
+                 *_SCAN_LIMITS, "-oX", "-", ip])
+    out = []
+    for host in _parse_hosts(xml):
+        out.extend(host.get("services", []))
+    return out
+
+
+def _nmap_ports_fast(ip: str) -> list[dict]:
+    # Open-port check only (no version detection) — cheap, for change detection.
+    xml = _nmap(["--top-ports", "100", *_SCAN_LIMITS, "-oX", "-", ip])
     out = []
     for host in _parse_hosts(xml):
         out.extend(host.get("services", []))
@@ -466,6 +488,82 @@ def _mock_passwords() -> int:
         "Веб-панель «TP-Link Router» принимает заводской вход (admin:admin).",
         "Срочно смените логин и пароль на этом устройстве.")
     return 1
+
+
+# ---- change detection (vs a saved baseline) -------------------------------
+
+def _changes_scan(jid: str, target: str | None = None) -> None:
+    subnet = target or netinfo.guess_subnet()
+    _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=10)
+    _discover(subnet, jid)
+    _set(jid, step="Сканирование портов…", progress=45)
+    _scan_ports(jid, None, fast=True)  # open ports only — light on the device
+    _set(jid, step="Сравнение с базовой линией…", progress=90)
+
+    current = _snapshot()
+    db.clear_findings("Изменение")
+    raw = db.get_state("baseline")
+    if not raw:
+        db.set_state("baseline", json.dumps(current))
+        db.add_finding(
+            None, "info", "Изменение", "Базовая линия сети сохранена",
+            f"Запомнено устройств: {len(current['hosts'])}. "
+            "Повторный запуск покажет, что изменилось.",
+            "Запускайте периодически, чтобы замечать чужие устройства и новые порты.")
+        _set(jid, summary=f"База сохранена: {len(current['hosts'])} устройств")
+        return
+
+    try:
+        base = json.loads(raw)
+    except (ValueError, TypeError):
+        base = {"hosts": {}, "services": {}}
+    n = _diff_findings(base, current)
+    db.set_state("baseline", json.dumps(current))  # roll baseline forward
+    _set(jid, summary=(f"Изменений: {n}" if n else "Изменений нет"))
+
+
+def _snapshot() -> dict:
+    hosts = {h["ip"]: {"mac": h.get("mac"), "hostname": h.get("hostname")}
+             for h in db.list_hosts()}
+    services: dict[str, list[int]] = {}
+    for s in db.list_services():
+        services.setdefault(s["ip"], []).append(s["port"])
+    services = {ip: sorted(set(ports)) for ip, ports in services.items()}
+    return {"hosts": hosts, "services": services}
+
+
+def _diff_findings(base: dict, cur: dict) -> int:
+    added = 0
+    base_hosts = set(base.get("hosts", {}))
+    cur_hosts = set(cur.get("hosts", {}))
+
+    for ip in sorted(cur_hosts - base_hosts):
+        info = cur["hosts"][ip]
+        name = f" ({info['hostname']})" if info.get("hostname") else ""
+        mac = f", MAC {info['mac']}" if info.get("mac") else ""
+        db.add_finding(
+            ip, "medium", "Изменение", "Новое устройство в сети",
+            f"Появилось устройство {ip}{name}{mac}.",
+            "Убедитесь, что это ваше устройство; чужое — заблокируйте на роутере.")
+        added += 1
+
+    for ip in sorted(base_hosts - cur_hosts):
+        db.add_finding(
+            ip, "info", "Изменение", "Устройство пропало из сети",
+            f"{ip} больше не отвечает.", "Норма, если устройство выключено.")
+        added += 1
+
+    base_s, cur_s = base.get("services", {}), cur.get("services", {})
+    for ip in sorted(cur_hosts & base_hosts):
+        new_ports = set(cur_s.get(ip, [])) - set(base_s.get(ip, []))
+        for port in sorted(new_ports):
+            db.add_finding(
+                ip, "medium", "Изменение", f"Новый открытый порт {port}",
+                f"На {ip} открылся порт {port}, которого раньше не было.",
+                "Проверьте, что сервис запущен вами; незнакомый порт может быть "
+                "признаком вредоноса.")
+            added += 1
+    return added
 
 
 # ---- risk review (rules over discovered services) --------------------------

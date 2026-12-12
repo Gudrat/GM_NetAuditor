@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS findings (
   recommendation TEXT,
   created        REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS state (
+  key     TEXT PRIMARY KEY,
+  value   TEXT,
+  updated REAL
+);
 """
 
 
@@ -171,3 +176,19 @@ def clear_findings(category=None):
         _write("DELETE FROM findings")
     else:
         _write("DELETE FROM findings WHERE category=?", (category,))
+
+
+# ---- key/value state (e.g. the change-detection baseline) ------------------
+
+def set_state(key, value):
+    _write(
+        "INSERT INTO state(key, value, updated) VALUES(?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+        "updated=excluded.updated",
+        (key, value, time.time()),
+    )
+
+
+def get_state(key):
+    rows = _query("SELECT value FROM state WHERE key=?", (key,))
+    return rows[0]["value"] if rows else None

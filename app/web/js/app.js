@@ -22,7 +22,7 @@ const MODULES = [
   { key: "ports", title: "Порты и сервисы", sub: "Что открыто", accent: "var(--violet)", icon: "ports", go: "devices" },
   { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln" },
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
-  { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", soon: "v1" },
+  { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", soon: "v1" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
@@ -170,14 +170,14 @@ function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
   const cards = state.findings.map((f) => {
     const sev = ["high", "medium", "low"].includes(f.severity) ? f.severity : "low";
-    const name = { high: "Высокий", medium: "Средний", low: "Низкий" }[sev];
+    const name = f.severity === "info" ? "Инфо" : { high: "Высокий", medium: "Средний", low: "Низкий" }[sev];
     return `<div class="card sev ${sev}">
       <div class="body">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
           <span class="sev-tag ${sev}">${name}</span>
           <span class="l1">${esc(f.title)}</span>
         </div>
-        <div class="l2" style="white-space:normal">${esc(f.ip || "")} · ${esc(f.detail || "")}</div>
+        <div class="l2" style="white-space:normal">${f.ip ? esc(f.ip) + " · " : ""}${esc(f.detail || "")}</div>
         ${f.recommendation ? `<div class="rec">→ ${esc(f.recommendation)}</div>` : ""}
       </div>
     </div>`;
@@ -317,7 +317,7 @@ async function startScan(type) {
   state.scanning = false;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : (type === "vuln" || type === "passwords") ? "findings" : "dashboard");
+  show(type === "full" ? "devices" : ["vuln", "passwords", "changes"].includes(type) ? "findings" : "dashboard");
 }
 
 async function pollJob(jid) {
