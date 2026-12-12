@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-from . import db, netinfo, oui
+from . import db, log, netinfo, oui
 
 NMAP = shutil.which("nmap")
 NMCLI = shutil.which("nmcli")
@@ -102,6 +102,7 @@ def _run_job(jid: str) -> None:
     try:
         jtype = job["type"]
         target = job["target"]
+        log.log(f"Запуск анализа «{jtype}»" + (f" ({target})" if target else ""), "скан")
         if jtype == "full":
             _job_full(jid, target)
         elif jtype == "discovery":
@@ -128,11 +129,14 @@ def _run_job(jid: str) -> None:
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
+        log.log(f"Анализ «{jtype}» завершён: {get_job(jid).get('summary') or 'готово'}", "скан")
     except _Cancelled:
         _set(jid, status="cancelled", step="Остановлено",
              summary="Сканирование остановлено")
+        log.log(f"Анализ «{jtype}» остановлен пользователем", "скан")
     except Exception as e:  # noqa: BLE001 - surface any engine error to UI
         _set(jid, status="error", step="Ошибка", summary=str(e))
+        log.log(f"Анализ «{jtype}» — ошибка: {e}", "скан")
     finally:
         with _JLOCK:
             _PROCS.pop(jid, None)
@@ -519,12 +523,17 @@ def _password_check(jid: str, target: str | None) -> int:
                         if s["port"] in _HTTP_PORTS
                         or "http" in (s.get("name") or "")})
         if not ports:
+            log.log(f"{ip} — нет веб-портов, пропуск", "пароли")
             continue
         _set(jid, step=f"Проверка паролей: {ip}",
              progress=40 + int(55 * i / total))
+        log.log(f"{ip} — nmap http-default-accounts, порты {','.join(str(p) for p in ports)}", "пароли")
         xml = _nmap(["-sV", "--script", "http-default-accounts",
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
-        found += _parse_default_accounts(xml)
+        n = _parse_default_accounts(xml)
+        if n:
+            log.log(f"{ip} — nmap нашёл заводских учёток: {n}", "пароли")
+        found += n
 
     # Also try the user's own credential table (editable in Settings) against
     # Basic-auth web panels — lets the user add new devices' defaults without
@@ -538,13 +547,26 @@ def _password_check(jid: str, target: str | None) -> int:
 
 _HTTPS_PORTS = {443, 8443}
 
+# One opener for panel probes: ignores TLS certs (routers use self-signed) and
+# follows redirects (http→https login pages) with that same relaxed TLS, so a
+# redirect to a login page is seen rather than failing on the cert.
+_PANEL_OPENER = urllib.request.build_opener(
+    urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+
 
 def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
-    """Try user-supplied login:password pairs on HTTP Basic-auth panels."""
+    """Try user-supplied login:password pairs on HTTP Basic-auth panels.
+
+    Every panel is logged with the auth scheme detected and the decision, so
+    it is visible (e.g. in the Журнал screen) why a given router was or was not
+    actually probed. Passwords are never logged — only host, port, scheme and
+    the login name.
+    """
     pairs = [p for p in pairs if (p.get("user") or p.get("password"))][:50]
     if not pairs:
         return 0
-    found = 0
+    log.log(f"Своя таблица паролей: {len(pairs)} пар(ы), проверяю веб-панели", "пароли")
+    found, basic_panels = 0, 0
     for h in hosts:
         ip = h.get("ip")
         if not ip:
@@ -554,8 +576,20 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
                         if s["port"] in _HTTP_PORTS or "http" in (s.get("name") or "")})
         for port in ports:
             scheme = "https" if port in _HTTPS_PORTS else "http"
-            if not _basic_protected(ip, port, scheme):
-                continue  # only panels that actually use Basic auth
+            kind, detail = _panel_scheme(ip, port, scheme)
+            if kind != "basic":
+                reason = {
+                    "form": f"форма входа ({detail}) — не Basic-auth",
+                    "open": "ответ 200, не Basic-auth (вход через форму/JS или без пароля)",
+                    "auth": f"авторизация {detail} (не Basic)",
+                    "none": f"нет ответа ({detail})",
+                    "http": f"HTTP {detail}",
+                }.get(kind, kind)
+                log.log(f"{ip}:{port} — {reason} → пропуск (парой логин/пароль так не проверить)", "пароли")
+                continue
+            basic_panels += 1
+            log.log(f"{ip}:{port} — HTTP Basic-auth, пробую {len(pairs)} пар(ы)", "пароли")
+            hit = False
             for p in pairs:
                 _check_cancel()
                 user = (p.get("user") or "").strip()
@@ -563,36 +597,63 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
                 if _basic_ok(ip, port, scheme, user, pw):
                     name = (p.get("name") or "").strip()
                     who = f"«{name}» " if name else ""
+                    log.log(f"{ip}:{port} — ПОДОШЁЛ логин «{user}»"
+                            + (f" (строка {name})" if name else ""), "пароли")
                     db.add_finding(
                         ip, "high", "Пароль",
                         f"Подошёл ваш пароль на веб-панели — порт {port}",
                         f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
                         "Смените логин и пароль на этом устройстве.")
                     found += 1
+                    hit = True
                     break  # one hit per panel is enough
+            if not hit:
+                log.log(f"{ip}:{port} — ни одна пара не подошла", "пароли")
+    log.log(f"Своя таблица: Basic-auth панелей проверено {basic_panels}, совпадений {found}", "пароли")
     return found
 
 
-def _basic_protected(ip: str, port: int, scheme: str) -> bool:
+def _panel_scheme(ip: str, port: int, scheme: str) -> tuple[str, str]:
+    """Classify a web panel's auth: basic / form / open / auth / http / none.
+
+    Returns (kind, detail). Only 'basic' panels can be tested with a plain
+    login:password pair; 'form' panels (most modern routers) use an HTML login
+    form and are deliberately left alone.
+    """
     url = f"{scheme}://{ip}:{port}/"
-    ctx = ssl._create_unverified_context() if scheme == "https" else None
     try:
-        urllib.request.urlopen(url, timeout=5, context=ctx)
-        return False  # answered without auth → not Basic-protected
+        r = _PANEL_OPENER.open(url, timeout=6)
+        final = (r.geturl() or "").lower()
+        body = ""
+        try:
+            body = r.read(8000).decode("utf-8", "ignore").lower()
+        except Exception:  # noqa: BLE001
+            body = ""
+        redirected = final.rstrip("/") != url.lower().rstrip("/")
+        markers = ("login", "signin", "password", 'type="password"', "j_username",
+                   "username", "csrf", "<form", "auth")
+        if (redirected or "login" in final or "signin" in final
+                or any(m in body for m in markers)):
+            tail = final.rsplit("/", 1)[-1] or final
+            return "form", tail[:40] or "редирект"
+        return "open", ""
     except urllib.error.HTTPError as e:
-        wa = (e.headers.get("WWW-Authenticate", "") or "").lower()
-        return e.code == 401 and "basic" in wa
-    except Exception:  # noqa: BLE001
-        return False
+        wa = e.headers.get("WWW-Authenticate", "") or ""
+        if e.code == 401 and "basic" in wa.lower():
+            return "basic", ""
+        if e.code == 401:
+            return "auth", (wa.split(" ", 1)[0] if wa else "?")
+        return "http", str(e.code)
+    except Exception as ex:  # noqa: BLE001
+        return "none", type(ex).__name__
 
 
 def _basic_ok(ip: str, port: int, scheme: str, user: str, pw: str) -> bool:
     url = f"{scheme}://{ip}:{port}/"
     token = base64.b64encode(f"{user}:{pw}".encode()).decode()
     req = urllib.request.Request(url, headers={"Authorization": "Basic " + token})
-    ctx = ssl._create_unverified_context() if scheme == "https" else None
     try:
-        with urllib.request.urlopen(req, timeout=5, context=ctx) as r:
+        with _PANEL_OPENER.open(req, timeout=5) as r:
             return 200 <= getattr(r, "status", 200) < 400
     except Exception:  # noqa: BLE001 - HTTPError (401/403) or network issue → no
         return False

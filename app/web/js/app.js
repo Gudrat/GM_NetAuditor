@@ -20,6 +20,7 @@ const I = {
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
 };
 
 /* device type → Russian label */
@@ -49,7 +50,8 @@ const TABS = [
 ];
 
 const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
-  wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false } };
+  wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false },
+  logs: [], logsLoading: false };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -136,6 +138,7 @@ function show(tab) {
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
+  else if (tab === "logs") v.innerHTML = viewLogs();
   else if (tab === "about") v.innerHTML = viewAbout();
   wire();
   v.scrollTop = 0;
@@ -578,6 +581,43 @@ async function connectWifi(ssid, password) {
   }
 }
 
+/* ---------- scan log ---------- */
+function openLogs() { show("logs"); loadLogs(); }
+
+async function loadLogs() {
+  state.logsLoading = true;
+  try {
+    const r = await api("/api/logs");
+    state.logs = (r && r.lines) || [];
+  } catch { /* keep old */ }
+  state.logsLoading = false;
+  if (state.tab === "logs") { show("logs"); const v = $("#view"); if (v) v.scrollTop = v.scrollHeight; }
+}
+
+async function clearLogs() {
+  try { await api("/api/logs/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch { /* ignore */ }
+  state.logs = [];
+  if (state.tab === "logs") show("logs");
+}
+
+function viewLogs() {
+  const lines = state.logs.length
+    ? state.logs.map((l) =>
+        `<div class="log-line"><span class="log-t">${esc(l.t)}</span>${l.cat ? `<span class="log-cat">${esc(l.cat)}</span>` : ""}<span class="log-msg">${esc(l.msg)}</span></div>`).join("")
+    : `<div class="empty">${I.list}<div style="font-size:17px;font-weight:700;margin-top:10px">Журнал пуст</div><div style="margin-top:6px">Запустите любой анализ — здесь появятся подробности: какие панели и порты проверялись и что обнаружено.</div></div>`;
+  return `<div class="wrap">
+    <div class="mod-top">
+      <button class="mod-back" id="logBack" aria-label="Назад">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.list}<span>Журнал анализа</span></div>
+    </div>
+    <div class="btn-row" style="margin:4px 0 12px">
+      <button class="hero" id="logRefresh" style="width:auto;padding:12px 18px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>Обновить</span></button>
+      <button class="hero" id="logClear" style="width:auto;padding:12px 18px;background:#1b2536;box-shadow:none">Очистить</button>
+    </div>
+    <div class="logbox">${lines}</div>
+  </div>`;
+}
+
 function viewAbout() {
   const i = state.info || {};
   const ws = state.wifi.status;
@@ -592,6 +632,7 @@ function viewAbout() {
       <div class="info-row"><span>Движок</span><b>${i.nmap ? "nmap" : "демо (нет nmap)"}</b></div>
       <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
+    <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>Журнал анализа<span class="sub">что прибор делал и что обнаружил</span></span></button>
     <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
   </div>`;
 }
@@ -646,6 +687,12 @@ function wire() {
 
   // stop button (shown during scanning)
   const stop = $("#stopBtn"); if (stop) stop.addEventListener("click", stopScan);
+
+  // scan log
+  const lo = $("#logsBtn"); if (lo) lo.addEventListener("click", openLogs);
+  const lbk = $("#logBack"); if (lbk) lbk.addEventListener("click", () => show("about"));
+  const lrf = $("#logRefresh"); if (lrf) lrf.addEventListener("click", loadLogs);
+  const lcl = $("#logClear"); if (lcl) lcl.addEventListener("click", clearLogs);
 
   // Wi-Fi connection
   const wo = $("#wifiOpen"); if (wo) wo.addEventListener("click", openWifiNet);

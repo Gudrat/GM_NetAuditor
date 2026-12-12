@@ -307,6 +307,22 @@ body.kb-open #view { padding-bottom: 240px; }
   border: 1px solid var(--line); border-radius: 9px; padding: 12px; font: inherit; font-size: 16px;
 }
 
+/* ---- scan log ---- */
+.logbox {
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px; line-height: 1.5;
+}
+.log-line { display: flex; gap: 8px; padding: 2px 0; align-items: baseline; flex-wrap: wrap; }
+.log-line + .log-line { border-top: 1px solid rgba(255, 255, 255, .04); }
+.log-t { color: var(--muted); flex: none; }
+.log-cat {
+  flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase;
+  color: var(--sky); background: rgba(56, 189, 248, .12);
+  border-radius: 5px; padding: 1px 6px;
+}
+.log-msg { color: var(--text); flex: 1; min-width: 0; word-break: break-word; }
+
 /* ---- scale for the 800x480 device ---- */
 @media (max-width: 860px) {
   .modlist { gap: 8px; }

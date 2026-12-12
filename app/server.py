@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import subprocess
 
-from . import __version__, calib, db, netinfo, notify, scanner, scheduler, wifi
+from . import __version__, calib, db, log, netinfo, notify, scanner, scheduler, wifi
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -134,6 +134,10 @@ class Handler(BaseHTTPRequestHandler):
             ok, err = notify.notify(s, "NetAuditor: проверка уведомлений", sample)
             self._send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
+        if path == "/api/logs/clear":
+            log.clear()
+            self._send_json({"ok": True})
+            return
         if path == "/api/wifi/connect":
             data = self._read_json()
             res = wifi.connect(data.get("ssid", ""), data.get("password", ""))
@@ -175,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(db.list_findings())
         elif path == "/api/scans":
             self._send_json(db.list_scans())
+        elif path == "/api/logs":
+            self._send_json({"lines": log.recent(400)})
         elif path == "/api/wifi/status":
             self._send_json(wifi.status())
         elif path == "/api/wifi/list":
