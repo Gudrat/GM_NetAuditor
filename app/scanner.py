@@ -515,12 +515,30 @@ def _password_check(jid: str, target: str | None) -> int:
 
     db.clear_findings("Пароль")  # only our own category, keep other findings
 
-    if not NMAP:
-        return _mock_passwords()
+    found = 0
 
+    # 1) The user's own credential table FIRST — this is the fast, meaningful
+    #    part (Basic-auth, HTML forms, TP-Link encrypted login) and gives a
+    #    result in seconds. The nmap pass below is slow and runs afterwards so
+    #    it never buries this.
+    pairs = db.get_settings().get("pw_custom") or []
+    if pairs:
+        _set(jid, step="Проверка своих паролей…", progress=20)
+        found += _custom_cred_check(jid, hosts, pairs)
+
+    if not NMAP:
+        if not pairs:
+            return _mock_passwords()
+        return found
+
+    # 2) nmap http-default-accounts: fingerprints each device and tries only
+    #    its documented factory defaults. Slow, so each host is time-capped and
+    #    it runs after the quick check above.
     targets = [target] if target else [h["ip"] for h in hosts]
     total = max(len(targets), 1)
-    found = 0
+    log.log("Теперь медленная проверка nmap (заводские учётки по отпечатку "
+            "устройства) — её можно остановить, результат своей таблицы уже выше",
+            "пароли")
     for i, ip in enumerate(targets):
         if not ip:
             continue
@@ -531,23 +549,16 @@ def _password_check(jid: str, target: str | None) -> int:
         if not ports:
             log.log(f"{ip} — нет веб-портов, пропуск", "пароли")
             continue
-        _set(jid, step=f"Проверка паролей: {ip}",
+        _set(jid, step=f"nmap заводские учётки: {ip}",
              progress=40 + int(55 * i / total))
         log.log(f"{ip} — nmap http-default-accounts, порты {','.join(str(p) for p in ports)}", "пароли")
-        xml = _nmap(["-sV", "--script", "http-default-accounts",
+        xml = _nmap(["-sV", "--version-intensity", "2", *_SCAN_LIMITS,
+                     "--script", "http-default-accounts",
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
         n = _parse_default_accounts(xml)
         if n:
             log.log(f"{ip} — nmap нашёл заводских учёток: {n}", "пароли")
         found += n
-
-    # Also try the user's own credential table (editable in Settings) against
-    # Basic-auth web panels — lets the user add new devices' defaults without
-    # touching code. One attempt per pair per panel, Basic-auth only.
-    pairs = db.get_settings().get("pw_custom") or []
-    if pairs:
-        _set(jid, step="Проверка своих паролей…", progress=92)
-        found += _custom_cred_check(jid, hosts, pairs)
     return found
 
 
@@ -910,7 +921,7 @@ def _basic_ok(ip: str, port: int, scheme: str, user: str, pw: str) -> bool:
 # lock the owner out of their own router. The password is never logged.
 
 _TPLINK_MAX_TRIES = 3          # never try more pairs than this on one router
-_TPLINK_KEEP_FREE = 3          # stop if fewer than this many attempts would remain
+_TPLINK_KEEP_FREE = 2          # keep this many attempts in reserve for the owner
 
 
 def _tplink_base(ip: str, port: int, scheme: str) -> str:
@@ -932,8 +943,8 @@ def _tplink_handshake(base: str):
     when the host is not a TP-Link encrypted-login router. Read-only — does not
     consume any login attempt."""
     try:
-        k = _tplink_post(base, "keys", {"operation": "read"})
-        a = _tplink_post(base, "auth", {"operation": "read"})
+        k = _tplink_post(base, "keys", {"operation": "read"}, timeout=5)
+        a = _tplink_post(base, "auth", {"operation": "read"}, timeout=5)
     except Exception:  # noqa: BLE001 - 404/other → not this firmware
         return None
     try:
