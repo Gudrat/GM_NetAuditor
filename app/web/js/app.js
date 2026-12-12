@@ -18,6 +18,8 @@ const I = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>',
 };
 
 /* device type → Russian label */
@@ -46,7 +48,8 @@ const TABS = [
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard", module: null, currentJob: null };
+const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
+  wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false } };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -77,12 +80,16 @@ function installTapGuard() {
 /* ---------- boot ---------- */
 async function boot() {
   installTapGuard();
+  installKeyboard();
   $("#brandIcon").innerHTML = I.shield;
   renderTabs();
   tick(); setInterval(tick, 1000);
   try {
     state.info = await api("/api/info");
     setStatus();
+    if (state.info && state.info.wifi) {
+      api("/api/wifi/status").then((s) => { state.wifi.status = s; }).catch(() => { /* ignore */ });
+    }
   } catch { setStatus("err"); }
   await refreshData();
   show("dashboard");
@@ -128,6 +135,7 @@ function show(tab) {
   else if (tab === "findings") v.innerHTML = viewFindings();
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
+  else if (tab === "wifinet") v.innerHTML = viewWifiNet();
   else if (tab === "about") v.innerHTML = viewAbout();
   wire();
   v.scrollTop = 0;
@@ -229,8 +237,18 @@ function viewSettings() {
   const iv = (v, txt) => `<option value="${v}" ${String(s.sched_interval_min) === String(v) ? "selected" : ""}>${txt}</option>`;
   const opt = (field, v, txt) => `<option value="${v}" ${s[field] === v ? "selected" : ""}>${txt}</option>`;
   const tgShown = (s.notify_channel || "telegram") === "telegram";
+  const ws = state.wifi.status;
+  const wline = ws && ws.connected
+    ? `Подключено: ${esc(ws.ssid)}${ws.signal ? ` · ${ws.signal}%` : ""}`
+    : (state.info && state.info.wifi ? "Не подключено" : "Wi-Fi недоступен на приборе");
   return `<div class="wrap">
     <div class="section-title">${I.gear}<span>Настройки</span></div>
+
+    <div class="set-section">
+      <div class="set-head">${I.wifi}<span>Подключение к Wi-Fi</span></div>
+      <div class="hint">${wline}</div>
+      <button class="hero" id="wifiOpen" style="margin-top:4px"><span class="ic">${I.wifi}</span><span>Выбрать сеть<span class="sub">подключить прибор к Wi-Fi</span></span></button>
+    </div>
 
     <div class="set-section">
       <div class="set-head">${I.radar}<span>Автосканирование</span></div>
@@ -454,8 +472,115 @@ function viewModule(key) {
   </div>`;
 }
 
+/* ---------- Wi-Fi connection page ---------- */
+function openWifiNet() {
+  state.wifi.sel = null; state.wifi.msg = ""; state.wifi.err = false;
+  show("wifinet");
+  loadWifi();
+}
+
+async function loadWifi() {
+  state.wifi.loading = true;
+  if (state.tab === "wifinet") show("wifinet");
+  try {
+    const [st, ls] = await Promise.all([api("/api/wifi/status"), api("/api/wifi/list")]);
+    state.wifi.status = st;
+    state.wifi.nets = (ls && ls.networks) || [];
+  } catch { state.wifi.msg = "Не удалось получить список сетей"; state.wifi.err = true; }
+  state.wifi.loading = false;
+  if (state.tab === "wifinet") show("wifinet");
+}
+
+function signalBars(signal) {
+  const n = Math.max(1, Math.min(4, Math.ceil((signal || 0) / 25)));
+  let b = "";
+  for (let i = 1; i <= 4; i++) b += `<i class="${i <= n ? "on" : ""}" style="height:${4 + i * 3}px"></i>`;
+  return `<span class="net-bars">${b}</span>`;
+}
+
+function viewWifiNet() {
+  const w = state.wifi;
+  const ws = w.status;
+  const statusBlock = `<div class="wifi-status">
+    <span class="ws-dot ${ws && ws.connected ? "on" : "off"}"></span>
+    <div class="ws-text">
+      <b>${ws && ws.connected ? esc(ws.ssid) : "Не подключено"}</b>
+      <span>${ws && ws.connected ? `сигнал ${ws.signal}%${ws.ip ? " · " + esc(ws.ip) : ""}` : "выберите сеть ниже"}</span>
+    </div>
+  </div>`;
+  const msg = w.msg ? `<div class="set-msg ${w.err ? "err" : "ok"}">${esc(w.msg)}</div>` : "";
+  let list;
+  if (w.loading) {
+    list = `<div class="empty">${I.wifi}<div style="margin-top:10px">Поиск сетей…</div></div>`;
+  } else if (!w.nets.length) {
+    list = `<div class="empty">${I.wifi}<div style="font-size:17px;font-weight:700;margin-top:10px">Сети не найдены</div><div style="margin-top:6px">Нажмите «Обновить», чтобы искать снова.</div></div>`;
+  } else {
+    list = w.nets.map((n) => {
+      if (w.sel === n.ssid) {
+        return `<div class="net-connect">
+          <div class="nc-title">${esc(n.ssid)}</div>
+          ${n.secured
+            ? `<input type="password" id="wifiPass" placeholder="пароль сети" autocomplete="off">`
+            : `<div class="hint">Открытая сеть — пароль не нужен.</div>`}
+          <div class="btn-row" style="margin:0">
+            <button class="hero" id="wifiGo" ${w.busy ? "disabled" : ""} style="width:auto;padding:12px 20px">${w.busy ? "Подключение…" : "Подключиться"}</button>
+            <button class="hero" id="wifiCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
+          </div>
+        </div>`;
+      }
+      return `<button class="net ${n.active ? "active" : ""}" data-ssid="${esc(n.ssid)}" data-sec="${n.secured ? 1 : 0}">
+        <span class="net-ssid">${esc(n.ssid)}</span>
+        <span class="net-meta">${n.active ? "подключено · " : ""}${n.secured ? `<span class="net-lock">${I.lock}</span>` : "открытая"}${signalBars(n.signal)}</span>
+      </button>`;
+    }).join("");
+  }
+  return `<div class="wrap">
+    <div class="mod-top">
+      <button class="mod-back" id="wifiBack" aria-label="Назад">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.wifi}<span>Подключение к Wi-Fi</span></div>
+    </div>
+    ${statusBlock}
+    ${msg}
+    <button class="hero" id="wifiRefresh" ${w.loading ? "disabled" : ""} style="margin:4px 0 12px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>Обновить список</span></button>
+    ${list}
+  </div>`;
+}
+
+function selectNet(ssid, secured) {
+  state.wifi.sel = ssid; state.wifi.msg = ""; state.wifi.err = false;
+  show("wifinet");
+  if (secured) { const p = $("#wifiPass"); if (p) p.focus(); }
+  else connectWifi(ssid, "");
+}
+
+async function connectWifi(ssid, password) {
+  state.wifi.busy = true; state.wifi.msg = ""; state.wifi.err = false;
+  show("wifinet");
+  let r;
+  try {
+    r = await api("/api/wifi/connect", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ssid, password }),
+    });
+  } catch { r = { ok: false, error: "нет связи с прибором" }; }
+  state.wifi.busy = false;
+  if (r && r.ok) {
+    state.wifi.sel = null;
+    state.wifi.msg = "Подключено к «" + ssid + "».";
+    state.wifi.err = false;
+    toast("Wi-Fi подключён");
+    await loadWifi();           // refresh status + list
+    await refreshData();        // subnet/ip may have changed
+  } else {
+    state.wifi.msg = "Не удалось подключиться: " + ((r && r.error) || "ошибка");
+    state.wifi.err = true;
+    show("wifinet");
+  }
+}
+
 function viewAbout() {
   const i = state.info || {};
+  const ws = state.wifi.status;
   return `<div class="wrap">
     <div class="section-title">${I.info}<span>О приборе</span></div>
     <div class="card" style="flex-direction:column;align-items:flex-start;gap:10px">
@@ -465,8 +590,7 @@ function viewAbout() {
     <div class="card" style="flex-direction:column;align-items:stretch">
       <div class="info-row"><span>Версия</span><b>${esc(i.version || "—")}</b></div>
       <div class="info-row"><span>Движок</span><b>${i.nmap ? "nmap" : "демо (нет nmap)"}</b></div>
-      <div class="info-row"><span>Подсеть</span><b>${esc(i.subnet || "—")}</b></div>
-      <div class="info-row" style="border:none"><span>Шлюз</span><b>${esc(i.gateway || "—")}</b></div>
+      <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
     <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
   </div>`;
@@ -522,6 +646,20 @@ function wire() {
 
   // stop button (shown during scanning)
   const stop = $("#stopBtn"); if (stop) stop.addEventListener("click", stopScan);
+
+  // Wi-Fi connection
+  const wo = $("#wifiOpen"); if (wo) wo.addEventListener("click", openWifiNet);
+  const wb = $("#wifiBack"); if (wb) wb.addEventListener("click", () => show("settings"));
+  const wr = $("#wifiRefresh"); if (wr) wr.addEventListener("click", () => { if (!state.wifi.loading) loadWifi(); });
+  document.querySelectorAll(".net").forEach((b) =>
+    b.addEventListener("click", () => selectNet(b.dataset.ssid, b.dataset.sec === "1")));
+  const wc = $("#wifiCancel"); if (wc) wc.addEventListener("click", () => { state.wifi.sel = null; kbHide(); show("wifinet"); });
+  const wg = $("#wifiGo"); if (wg) wg.addEventListener("click", () => {
+    if (state.wifi.busy) return;
+    const p = $("#wifiPass");
+    kbHide();
+    connectWifi(state.wifi.sel, p ? p.value : "");
+  });
 }
 
 /* ---------- touch calibration ---------- */
@@ -663,6 +801,115 @@ function confirmRun(title, text, onOk) {
   document.body.appendChild(ov);
   ov.querySelector("#cfCancel").addEventListener("click", () => ov.remove());
   ov.querySelector("#cfOk").addEventListener("click", () => { ov.remove(); onOk(); });
+}
+
+/* ---------- on-screen keyboard (the device has no physical keyboard) ---------- */
+const KB = { el: null, target: null, lang: "en", shift: false, mode: "alpha" };
+const KB_LAYOUTS = {
+  en: [
+    ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+    ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+    ["z", "x", "c", "v", "b", "n", "m"],
+  ],
+  ru: [
+    ["й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", "х", "ъ"],
+    ["ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", "э"],
+    ["я", "ч", "с", "м", "и", "т", "ь", "б", "ю"],
+  ],
+  sym: [
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+    ["-", "_", ":", "/", ".", "@", "#", "%", "+"],
+    ["=", ",", "?", "!", "*", "(", ")", "\""],
+  ],
+};
+
+function isTextField(el) {
+  if (!el || !el.tagName) return false;
+  if (el.tagName === "TEXTAREA") return true;
+  if (el.tagName !== "INPUT") return false;
+  const t = (el.type || "text").toLowerCase();
+  return ["text", "password", "search", "url", "email", "tel"].includes(t);
+}
+
+function installKeyboard() {
+  const el = document.createElement("div");
+  el.id = "kb";
+  el.className = "kb hidden";
+  document.body.appendChild(el);
+  KB.el = el;
+  // Handle keys on pointerdown + preventDefault so the field never loses focus
+  // (resistive touch emits pointer events).
+  el.addEventListener("pointerdown", (e) => {
+    const k = e.target.closest("[data-k]");
+    if (!k) return;
+    e.preventDefault();
+    kbKey(k.dataset.k);
+  });
+  document.addEventListener("focusin", (e) => { if (isTextField(e.target)) kbShow(e.target); });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => { if (!isTextField(document.activeElement)) kbHide(); }, 60);
+  });
+}
+
+function kbShow(target) {
+  KB.target = target;
+  KB.el.classList.remove("hidden");
+  document.body.classList.add("kb-open");
+  kbRender();
+  setTimeout(() => { try { target.scrollIntoView({ block: "center" }); } catch (e) { /* ignore */ } }, 40);
+}
+function kbHide() {
+  if (!KB.el) return;
+  KB.el.classList.add("hidden");
+  KB.target = null;
+  document.body.classList.remove("kb-open");
+}
+
+function kbRender() {
+  const rows = KB.mode === "sym" ? KB_LAYOUTS.sym : KB_LAYOUTS[KB.lang];
+  const cap = (c) => (KB.mode === "alpha" && KB.shift ? c.toUpperCase() : c);
+  let html = rows.map((r) =>
+    `<div class="kb-row">${r.map((c) => `<button class="kb-key" data-k="${esc(cap(c))}">${esc(cap(c))}</button>`).join("")}</div>`
+  ).join("");
+  const shiftCls = KB.shift ? "kb-key kb-fn on" : "kb-key kb-fn";
+  const modeLbl = KB.mode === "sym" ? "АБВ" : "?123";
+  html += `<div class="kb-row">
+    ${KB.mode === "alpha"
+      ? `<button class="${shiftCls}" data-k="__shift" style="flex:1.4">⇧</button>`
+      : `<span class="kb-gap" style="flex:1.4"></span>`}
+    <button class="kb-key kb-fn" data-k="__mode" style="flex:1.6">${modeLbl}</button>
+    <button class="kb-key kb-fn" data-k="__lang" style="flex:1.4">${KB.lang === "en" ? "RU" : "EN"}</button>
+    <button class="kb-key" data-k=" " style="flex:4">пробел</button>
+    <button class="kb-key kb-fn" data-k="__bs" style="flex:1.6">⌫</button>
+    <button class="kb-key kb-fn kb-done" data-k="__done" style="flex:1.8">Готово</button>
+  </div>`;
+  KB.el.innerHTML = html;
+}
+
+function kbKey(k) {
+  if (k === "__shift") { KB.shift = !KB.shift; kbRender(); return; }
+  if (k === "__mode") { KB.mode = KB.mode === "sym" ? "alpha" : "sym"; kbRender(); return; }
+  if (k === "__lang") { KB.lang = KB.lang === "en" ? "ru" : "en"; KB.mode = "alpha"; kbRender(); return; }
+  if (k === "__bs") { kbEdit("bs"); return; }
+  if (k === "__done") { const t = KB.target; kbHide(); if (t) t.blur(); return; }
+  kbEdit("ins", k);
+  if (KB.shift && KB.mode === "alpha") { KB.shift = false; kbRender(); }  // one-shot shift
+}
+
+function kbEdit(op, ch) {
+  const el = KB.target;
+  if (!el) return;
+  let s = el.selectionStart, e = el.selectionEnd;
+  if (s === null || s === undefined) { s = e = el.value.length; }
+  if (op === "ins") {
+    el.value = el.value.slice(0, s) + ch + el.value.slice(e);
+    s += ch.length;
+  } else {  // backspace
+    if (s === e && s > 0) s -= 1;
+    el.value = el.value.slice(0, s) + el.value.slice(e);
+  }
+  try { el.setSelectionRange(s, s); } catch (err) { /* some types disallow */ }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /* ---------- toast ---------- */
