@@ -3,6 +3,7 @@
 /* ---------- inline icons (feather-style) ---------- */
 const I = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
   radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l7-4"/></svg>',
   devices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="10" rx="2"/><path d="M2 20h18"/><rect x="18" y="9" width="4" height="11" rx="1"/></svg>',
   ports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v4M16 3v4M3 8h4M3 16h4M17 3v4M21 8h-4M21 16h-4M16 21v-4M8 21v-4"/></svg>',
@@ -453,6 +454,18 @@ function viewFindings() {
 
 function openModule(key) { state.module = key; show("module"); }
 
+async function clearModuleHistory(cat) {
+  try {
+    await api("/api/findings/clear", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: cat }),
+    });
+    toast("История очищена");
+  } catch { toast("Не удалось очистить"); }
+  await refreshData();
+  if (state.tab === "module") show("module");
+}
+
 // A module page: shows the LAST results of this module and a button to run
 // (or re-run) its scan — tapping a tile never starts a scan by surprise.
 function viewModule(key) {
@@ -466,12 +479,18 @@ function viewModule(key) {
   const body = items.length
     ? items.map(findingCard).join("")
     : `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">Пока нет данных</div><div style="margin-top:6px">Нажмите «Сканировать», чтобы проверить.</div></div>`;
+  const clearBtn = (items.length && !scanning)
+    ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>Очистить историю</span></button>`
+    : "";
   return `<div class="wrap">
     <div class="mod-top">
       <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
       <div class="section-title" style="margin:0">${I[m.icon]}<span>${esc(m.title)}${items.length ? ` — ${items.length}` : ""}</span></div>
     </div>
-    <button class="hero" id="modScan" ${scanning ? "disabled" : ""} style="margin:12px 0">${btn}</button>
+    <div class="mod-actions">
+      <button class="hero" id="modScan" ${scanning ? "disabled" : ""}>${btn}</button>
+      ${clearBtn}
+    </div>
     ${body}
   </div>`;
 }
@@ -685,6 +704,12 @@ function wire() {
     if (m.warn) { confirmRun(m.title, m.warn, () => startScan(m.scan, "module")); return; }
     startScan(m.scan, "module");
   });
+  const mclr = $("#modClear"); if (mclr) mclr.addEventListener("click", () => {
+    if (state.scanning) return;
+    const m = MODULES.find((x) => x.key === state.module);
+    if (!m || !m.cat) return;
+    confirmRun("Очистить историю", `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`, () => clearModuleHistory(m.cat), "Очистить");
+  });
 
   // stop button (shown during scanning)
   const stop = $("#stopBtn"); if (stop) stop.addEventListener("click", stopScan);
@@ -834,7 +859,7 @@ async function pollJob(jid) {
 }
 
 /* ---------- confirm dialog (for sensitive actions) ---------- */
-function confirmRun(title, text, onOk) {
+function confirmRun(title, text, onOk, okLabel) {
   const ov = document.createElement("div");
   ov.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(6,10,16,.72);display:flex;align-items:center;justify-content:center;padding:24px";
   ov.innerHTML = `
@@ -843,7 +868,7 @@ function confirmRun(title, text, onOk) {
       <div style="color:#c3d0e0;line-height:1.5">${esc(text)}</div>
       <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
         <button class="hero" id="cfCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
-        <button class="hero" id="cfOk" style="width:auto;padding:12px 20px">Проверить</button>
+        <button class="hero" id="cfOk" style="width:auto;padding:12px 20px">${esc(okLabel || "Проверить")}</button>
       </div>
     </div>`;
   document.body.appendChild(ov);

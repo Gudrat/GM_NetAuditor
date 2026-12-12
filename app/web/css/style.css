@@ -76,6 +76,19 @@ main {
 .hero .ic { width: 30px; height: 30px; display: inline-flex; }
 .hero .sub { display: block; font-size: 13px; font-weight: 500; opacity: .85; margin-top: 2px; }
 
+/* module action row: [Пересканировать][Очистить историю] */
+.mod-actions { display: flex; align-items: stretch; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
+.mod-actions .hero { flex: 1 1 60%; width: auto; }
+.btn-sec {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  flex: 1 1 34%; min-width: 150px;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: var(--radius);
+  padding: 18px 18px; font-size: 16px; font-weight: 600; cursor: pointer;
+}
+.btn-sec:active { transform: translateY(1px) scale(.995); }
+.btn-sec .ic { width: 22px; height: 22px; display: inline-flex; color: var(--muted); }
+
 /* progress */
 .progress { margin: 14px 2px 4px; }
 .progress .bar { height: 10px; border-radius: 8px; background: var(--surface2); overflow: hidden; }

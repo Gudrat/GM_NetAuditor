@@ -138,6 +138,12 @@ class Handler(BaseHTTPRequestHandler):
             log.clear()
             self._send_json({"ok": True})
             return
+        if path == "/api/findings/clear":
+            data = self._read_json()
+            cat = (data.get("category") or "").strip() or None
+            db.clear_findings(cat)
+            self._send_json({"ok": True})
+            return
         if path == "/api/wifi/connect":
             data = self._read_json()
             res = wifi.connect(data.get("ssid", ""), data.get("password", ""))
