@@ -67,6 +67,10 @@ def _run_job(jid: str) -> None:
         elif jtype == "vuln":
             n = _vuln_scan(jid, target)
             _set(jid, summary=f"Проверок уязвимостей: {n}")
+        elif jtype == "passwords":
+            n = _password_check(jid, target)
+            _set(jid, summary=(f"Найдено заводских паролей: {n}" if n
+                               else "Заводских паролей не найдено"))
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -350,6 +354,118 @@ def _mock_vuln() -> None:
     ]
     for idx, sev, title, detail, rec in samples:
         db.add_finding(ips[idx % len(ips)], sev, "Уязвимость", title, detail, rec)
+
+
+# ---- default-password check (defensive, opt-in) ---------------------------
+
+_HTTP_PORTS = {80, 81, 443, 591, 8000, 8008, 8080, 8081, 8443, 8888, 7547}
+
+
+def _password_check(jid: str, target: str | None) -> int:
+    """Check web admin panels for well-known factory default credentials.
+
+    Uses nmap's http-default-accounts, which fingerprints the device and only
+    tries that device's documented defaults — a default-credential audit, not
+    a brute force. Scoped to the user's own LAN and opt-in from the UI.
+    """
+    hosts = db.list_hosts()
+    if not hosts:
+        _set(jid, step="Обнаружение устройств…", progress=8)
+        _discover(target or netinfo.guess_subnet(), jid)
+        hosts = db.list_hosts()
+    if not db.list_services():
+        _set(jid, step="Сканирование портов…", progress=25)
+        _scan_ports(jid, None)
+
+    db.clear_findings("Пароль")  # only our own category, keep other findings
+
+    if not NMAP:
+        return _mock_passwords()
+
+    targets = [target] if target else [h["ip"] for h in hosts]
+    total = max(len(targets), 1)
+    found = 0
+    for i, ip in enumerate(targets):
+        if not ip:
+            continue
+        ports = sorted({s["port"] for s in db.list_services(ip)
+                        if s["port"] in _HTTP_PORTS
+                        or "http" in (s.get("name") or "")})
+        if not ports:
+            continue
+        _set(jid, step=f"Проверка паролей: {ip}",
+             progress=40 + int(55 * i / total))
+        xml = _nmap(["-sV", "--script", "http-default-accounts",
+                     "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
+        found += _parse_default_accounts(xml)
+    return found
+
+
+def _parse_default_accounts(xml_text: str) -> int:
+    if not xml_text.strip():
+        return 0
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return 0
+    added = 0
+    for host in root.findall("host"):
+        ip = None
+        for addr in host.findall("address"):
+            if addr.get("addrtype") == "ipv4":
+                ip = addr.get("addr")
+        if not ip:
+            continue
+        ports = host.find("ports")
+        if ports is None:
+            continue
+        for p in ports.findall("port"):
+            portid = p.get("portid")
+            for sc in p.findall("script"):
+                if sc.get("id") != "http-default-accounts":
+                    continue
+                for name, pair in _creds_from_output(sc.get("output", "") or ""):
+                    dev = f"«{name}» " if name else ""
+                    db.add_finding(
+                        ip, "high", "Пароль",
+                        f"Заводской пароль на веб-панели — порт {portid}",
+                        f"Веб-панель {dev}принимает заводской вход ({pair}).",
+                        "Срочно смените логин и пароль на этом устройстве.")
+                    added += 1
+    return added
+
+
+def _creds_from_output(out: str) -> list[tuple[str, str]]:
+    """Pull (device-name, 'login:password') pairs from script output.
+
+    http-default-accounts prints credential lines only when a default login
+    actually works, so any such line is a real finding.
+    """
+    creds = []
+    name = ""
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("[") and "]" in line:
+            name = line[1:line.index("]")]
+            continue
+        tok = line.split()[0]
+        if " " not in line and tok.count(":") == 1 and len(tok) >= 3:
+            creds.append((name, tok))
+    return creds
+
+
+def _mock_passwords() -> int:
+    hosts = db.list_hosts()
+    if not hosts:
+        return 0
+    db.add_finding(
+        hosts[0]["ip"], "high", "Пароль",
+        "Заводской пароль на веб-панели — порт 80",
+        "Веб-панель «TP-Link Router» принимает заводской вход (admin:admin).",
+        "Срочно смените логин и пароль на этом устройстве.")
+    return 1
 
 
 # ---- risk review (rules over discovered services) --------------------------

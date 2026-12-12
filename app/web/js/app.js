@@ -24,7 +24,7 @@ const MODULES = [
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", soon: "v1" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", soon: "v1" },
-  { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", soon: "v1.1" },
+  { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
 
 const TABS = [
@@ -219,6 +219,7 @@ function wire() {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
     if (m.soon) { toast(`Модуль «${m.title}» появится в ${m.soon}`); return; }
+    if (m.warn) { confirmRun(m.title, m.warn, () => startScan(m.scan)); return; }
     if (m.scan) { startScan(m.scan); return; }
     show(m.go);
   }));
@@ -316,7 +317,7 @@ async function startScan(type) {
   state.scanning = false;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : type === "vuln" ? "findings" : "dashboard");
+  show(type === "full" ? "devices" : (type === "vuln" || type === "passwords") ? "findings" : "dashboard");
 }
 
 async function pollJob(jid) {
@@ -331,6 +332,24 @@ async function pollJob(jid) {
     }
     await new Promise((r) => setTimeout(r, 900));
   }
+}
+
+/* ---------- confirm dialog (for sensitive actions) ---------- */
+function confirmRun(title, text, onOk) {
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(6,10,16,.72);display:flex;align-items:center;justify-content:center;padding:24px";
+  ov.innerHTML = `
+    <div style="background:#141c2b;border:1px solid #2b3a57;border-radius:16px;max-width:520px;padding:22px;display:flex;flex-direction:column;gap:14px">
+      <div style="font-size:18px;font-weight:800;color:#f472b6">${esc(title)}</div>
+      <div style="color:#c3d0e0;line-height:1.5">${esc(text)}</div>
+      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
+        <button class="hero" id="cfCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
+        <button class="hero" id="cfOk" style="width:auto;padding:12px 20px">Проверить</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector("#cfCancel").addEventListener("click", () => ov.remove());
+  ov.querySelector("#cfOk").addEventListener("click", () => { ov.remove(); onOk(); });
 }
 
 /* ---------- toast ---------- */

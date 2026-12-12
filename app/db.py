@@ -166,5 +166,8 @@ def list_findings():
     return rows
 
 
-def clear_findings():
-    _write("DELETE FROM findings")
+def clear_findings(category=None):
+    if category is None:
+        _write("DELETE FROM findings")
+    else:
+        _write("DELETE FROM findings WHERE category=?", (category,))
