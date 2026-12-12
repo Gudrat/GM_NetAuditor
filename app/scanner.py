@@ -9,6 +9,7 @@ persisted to the SQLite database.
 """
 
 import base64
+import http.cookiejar
 import json
 import random
 import shutil
@@ -17,9 +18,11 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 from . import db, log, netinfo, oui
 
@@ -555,18 +558,24 @@ _PANEL_OPENER = urllib.request.build_opener(
 
 
 def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
-    """Try user-supplied login:password pairs on HTTP Basic-auth panels.
+    """Try user-supplied login:password pairs on web admin panels.
 
-    Every panel is logged with the auth scheme detected and the decision, so
-    it is visible (e.g. in the Журнал screen) why a given router was or was not
-    actually probed. Passwords are never logged — only host, port, scheme and
-    the login name.
+    Two kinds of panel are handled:
+      * HTTP Basic-auth  — one request per pair with an Authorization header;
+      * HTML form login  — most modern routers/cameras: the pair is submitted
+        to the page's own login <form> and success is judged from the reply.
+
+    Panels whose login is driven by JavaScript/AJAX (no plain HTML form) cannot
+    be driven this way and are logged as such instead of guessed at. Every panel
+    and decision is logged (Журнал screen) so it is visible why a device was or
+    was not actually probed. Passwords are never logged — only host, port,
+    scheme and the login name.
     """
     pairs = [p for p in pairs if (p.get("user") or p.get("password"))][:50]
     if not pairs:
         return 0
     log.log(f"Своя таблица паролей: {len(pairs)} пар(ы), проверяю веб-панели", "пароли")
-    found, basic_panels = 0, 0
+    found = basic_panels = form_panels = 0
     for h in hosts:
         ip = h.get("ip")
         if not ip:
@@ -577,40 +586,256 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
         for port in ports:
             scheme = "https" if port in _HTTPS_PORTS else "http"
             kind, detail = _panel_scheme(ip, port, scheme)
-            if kind != "basic":
+            if kind == "basic":
+                basic_panels += 1
+                log.log(f"{ip}:{port} — HTTP Basic-auth, пробую {len(pairs)} пар(ы)", "пароли")
+                found += _basic_login_try(jid, ip, port, scheme, pairs)
+            elif kind in ("form", "open"):
+                # 'form' — login markers seen; 'open' — 200 without markers, but
+                # a real <form> may still be deeper in the page, so we look.
+                lead = "форма входа" if kind == "form" else "ответ 200"
+                log.log(f"{ip}:{port} — {lead}" + (f" ({detail})" if detail else "")
+                        + " — ищу HTML-форму входа", "пароли")
+                n, had_form = _form_login_check(jid, ip, port, scheme, pairs)
+                if had_form:
+                    form_panels += 1
+                found += n
+            else:
                 reason = {
-                    "form": f"форма входа ({detail}) — не Basic-auth",
-                    "open": "ответ 200, не Basic-auth (вход через форму/JS или без пароля)",
                     "auth": f"авторизация {detail} (не Basic)",
                     "none": f"нет ответа ({detail})",
                     "http": f"HTTP {detail}",
                 }.get(kind, kind)
                 log.log(f"{ip}:{port} — {reason} → пропуск (парой логин/пароль так не проверить)", "пароли")
                 continue
-            basic_panels += 1
-            log.log(f"{ip}:{port} — HTTP Basic-auth, пробую {len(pairs)} пар(ы)", "пароли")
-            hit = False
-            for p in pairs:
-                _check_cancel()
-                user = (p.get("user") or "").strip()
-                pw = p.get("password") or ""
-                if _basic_ok(ip, port, scheme, user, pw):
-                    name = (p.get("name") or "").strip()
-                    who = f"«{name}» " if name else ""
-                    log.log(f"{ip}:{port} — ПОДОШЁЛ логин «{user}»"
-                            + (f" (строка {name})" if name else ""), "пароли")
-                    db.add_finding(
-                        ip, "high", "Пароль",
-                        f"Подошёл ваш пароль на веб-панели — порт {port}",
-                        f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
-                        "Смените логин и пароль на этом устройстве.")
-                    found += 1
-                    hit = True
-                    break  # one hit per panel is enough
-            if not hit:
-                log.log(f"{ip}:{port} — ни одна пара не подошла", "пароли")
-    log.log(f"Своя таблица: Basic-auth панелей проверено {basic_panels}, совпадений {found}", "пароли")
+    log.log(f"Своя таблица: Basic-auth панелей {basic_panels}, форм входа {form_panels}, "
+            f"совпадений {found}", "пароли")
     return found
+
+
+def _basic_login_try(jid: str, ip: str, port: int, scheme: str,
+                     pairs: list[dict]) -> int:
+    """Try each pair against an HTTP Basic-auth panel. One finding at most."""
+    for p in pairs:
+        _check_cancel()
+        user = (p.get("user") or "").strip()
+        pw = p.get("password") or ""
+        if _basic_ok(ip, port, scheme, user, pw):
+            name = (p.get("name") or "").strip()
+            who = f"«{name}» " if name else ""
+            log.log(f"{ip}:{port} — ПОДОШЁЛ логин «{user}»"
+                    + (f" (строка {name})" if name else ""), "пароли")
+            db.add_finding(
+                ip, "high", "Пароль",
+                f"Подошёл ваш пароль на веб-панели — порт {port}",
+                f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
+                "Смените логин и пароль на этом устройстве.")
+            return 1
+    log.log(f"{ip}:{port} — ни одна пара не подошла (Basic-auth)", "пароли")
+    return 0
+
+
+# ---- HTML form login (modern routers/cameras) ------------------------------
+
+# Words that mark a *failed* login in the server's reply (RU + EN). Seeing one
+# means the pair did not work — kept narrow to avoid matching unrelated text.
+_FAIL_MARKERS = (
+    "неверн", "ошибка входа", "incorrect", "invalid password", "invalid login",
+    "login failed", "authentication failed", "wrong password", "wrong username",
+    "access denied", "не удалось войти",
+)
+# Words that mark a lockout / rate-limit — we stop probing that panel at once.
+_LOCK_MARKERS = (
+    "заблокир", "too many", "попыток", "locked out", "подождите",
+    "try again later", "временно недоступ",
+)
+
+
+class _FormParser(HTMLParser):
+    """Collect HTML forms and their input fields (stdlib, no dependencies)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.forms: list[dict] = []
+        self.loose: list[dict] = []   # inputs not wrapped in a <form>
+        self._cur: dict | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self._cur = {"action": a.get("action") or "",
+                         "method": (a.get("method") or "get").lower(),
+                         "inputs": []}
+            self.forms.append(self._cur)
+        elif tag in ("input", "select", "textarea"):
+            field = {"name": a.get("name") or "",
+                     "type": (a.get("type") or "text").lower(),
+                     "value": a.get("value") or ""}
+            (self._cur["inputs"] if self._cur is not None else self.loose).append(field)
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._cur = None
+
+
+def _cookie_opener():
+    """A fresh opener with its own cookie jar (login often needs a session
+    cookie / CSRF token set on the GET). Ignores self-signed TLS, follows
+    redirects."""
+    cj = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context()),
+        urllib.request.HTTPCookieProcessor(cj))
+    op.addheaders = [("User-Agent", "NetAuditor/local")]
+    return op, cj
+
+
+def _pick_login_form(html_text: str, page_url: str) -> dict | None:
+    """Find the login form on a page: the first form with a password field.
+
+    Returns {action, user, pass, hidden, short} or None. 'hidden' carries the
+    hidden/submit fields (CSRF tokens etc.) that must be echoed back.
+    """
+    parser = _FormParser()
+    try:
+        parser.feed(html_text)
+    except Exception:  # noqa: BLE001 - malformed HTML shouldn't crash a scan
+        pass
+    forms = list(parser.forms)
+    if parser.loose:  # some pages place inputs outside any <form>
+        forms.append({"action": "", "method": "post", "inputs": parser.loose})
+    for f in forms:
+        pfield = ufield = None
+        hidden: dict[str, str] = {}
+        for inp in f["inputs"]:
+            name, typ = inp["name"], inp["type"]
+            if not name:
+                continue
+            if typ == "password" and pfield is None:
+                pfield = name
+            elif typ == "hidden":
+                hidden[name] = inp["value"]
+            elif typ in ("submit", "button") and inp["value"]:
+                hidden[name] = inp["value"]
+            elif typ in ("text", "email", "tel") and ufield is None:
+                ufield = name
+        if not pfield:
+            continue
+        action = urllib.parse.urljoin(page_url, f["action"] or "")
+        short = (urllib.parse.urlparse(action).path or "/").rsplit("/", 1)[-1] or "/"
+        return {"action": action, "user": ufield, "pass": pfield,
+                "hidden": hidden, "short": short}
+    return None
+
+
+def _judge_login(resp: str, resp_url: str, login_url: str, status: int) -> tuple[bool, str]:
+    """Decide from the POST reply whether login succeeded. Conservative: only a
+    clear transition away from the login page counts, so we never over-claim."""
+    low = resp.lower()
+    if any(m in low for m in _LOCK_MARKERS):
+        return False, "lockout"
+    if any(m in low for m in _FAIL_MARKERS):
+        return False, "сообщение об ошибке"
+    has_pw = 'type="password"' in low or "type='password'" in low
+    away = (resp_url.rstrip("/").lower() != login_url.rstrip("/").lower()
+            and "login" not in resp_url.lower() and "signin" not in resp_url.lower())
+    if not has_pw and (away or status in (301, 302, 303)):
+        return True, "перенаправление после входа"
+    if not has_pw and status == 200 and resp.strip():
+        return True, "страница сменилась, поля пароля нет"
+    return False, "снова форма входа"
+
+
+def _form_attempt(base: str, ufield, pfield: str, user: str, pw: str) -> tuple[bool, str]:
+    """One form-login attempt with a fresh cookie jar: GET to pick up the form +
+    any CSRF token, then POST the pair."""
+    opener, _cj = _cookie_opener()
+    try:
+        r = opener.open(base, timeout=6)
+        page_url = r.geturl() or base
+        html_text = r.read(80000).decode("utf-8", "ignore")
+    except Exception as ex:  # noqa: BLE001
+        return False, type(ex).__name__.lower()
+    form = _pick_login_form(html_text, page_url)
+    if not form:
+        return False, "no-form"
+    data = dict(form["hidden"])
+    if form["user"]:
+        data[form["user"]] = user
+    data[form["pass"]] = pw
+    body = urllib.parse.urlencode(data).encode()
+    req = urllib.request.Request(form["action"], data=body, method="POST")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    req.add_header("Referer", page_url)
+    try:
+        r2 = opener.open(req, timeout=8)
+        resp_url = r2.geturl() or form["action"]
+        resp = r2.read(80000).decode("utf-8", "ignore")
+        status = getattr(r2, "status", 200)
+    except urllib.error.HTTPError as e:
+        # 401/403 → wrong creds; other codes → treat body if any
+        try:
+            resp = e.read(80000).decode("utf-8", "ignore")
+        except Exception:  # noqa: BLE001
+            resp = ""
+        if e.code in (401, 403):
+            return False, f"HTTP {e.code}"
+        resp_url, status = form["action"], e.code
+    except Exception as ex:  # noqa: BLE001
+        return False, type(ex).__name__.lower()
+    return _judge_login(resp, resp_url, page_url, status)
+
+
+def _form_login_check(jid: str, ip: str, port: int, scheme: str,
+                      pairs: list[dict]) -> tuple[int, bool]:
+    """Try each pair against a page's HTML login form.
+
+    Returns (findings_added, had_usable_form). If no plain HTML form is found
+    (JS/AJAX login), logs that honestly and reports had_usable_form=False.
+    """
+    base = f"{scheme}://{ip}:{port}/"
+    opener, _cj = _cookie_opener()
+    try:
+        r = opener.open(base, timeout=6)
+        page_url = r.geturl() or base
+        html_text = r.read(80000).decode("utf-8", "ignore")
+    except Exception as ex:  # noqa: BLE001
+        log.log(f"{ip}:{port} — не удалось открыть страницу входа "
+                f"({type(ex).__name__}) → пропуск", "пароли")
+        return 0, False
+    form = _pick_login_form(html_text, page_url)
+    if not form:
+        log.log(f"{ip}:{port} — обычной HTML-формы входа не найдено "
+                "(вероятно вход через JavaScript/AJAX) → автоматически проверить "
+                "нельзя, пропуск", "пароли")
+        return 0, False
+    log.log(f"{ip}:{port} — форма входа: отправка на «{form['short']}», "
+            f"поле логина «{form['user'] or '—'}», поле пароля «{form['pass']}», "
+            f"пробую {len(pairs)} пар(ы)", "пароли")
+    for p in pairs:
+        _check_cancel()
+        user = (p.get("user") or "").strip()
+        pw = p.get("password") or ""
+        ok, why = _form_attempt(base, form["user"], form["pass"], user, pw)
+        if ok:
+            name = (p.get("name") or "").strip()
+            who = f"«{name}» " if name else ""
+            log.log(f"{ip}:{port} — ВОЗМОЖНО подошёл логин «{user}» через форму "
+                    f"({why})", "пароли")
+            db.add_finding(
+                ip, "high", "Пароль",
+                f"Подошёл ваш пароль на веб-панели (форма входа) — порт {port}",
+                f"Веб-панель {who}приняла вход «{user}» из вашей таблицы паролей "
+                f"(форма входа: {why}). Проверьте вручную, войдя этим логином.",
+                "Смените логин и пароль на этом устройстве.")
+            return 1, True
+        if why == "lockout":
+            log.log(f"{ip}:{port} — похоже на блокировку по числу попыток, "
+                    "останавливаю проверку этой панели", "пароли")
+            break
+        log.log(f"{ip}:{port} — логин «{user}» не подошёл ({why})", "пароли")
+        time.sleep(0.8)  # gentle: avoid tripping lockouts on the user's own gear
+    return 0, True
 
 
 def _panel_scheme(ip: str, port: int, scheme: str) -> tuple[str, str]:
