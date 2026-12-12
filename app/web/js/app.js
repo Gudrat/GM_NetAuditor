@@ -20,7 +20,7 @@ const I = {
 const MODULES = [
   { key: "devices", title: "Устройства", sub: "Кто в сети", accent: "var(--sky)", icon: "devices", go: "devices" },
   { key: "ports", title: "Порты и сервисы", sub: "Что открыто", accent: "var(--violet)", icon: "ports", go: "devices" },
-  { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", go: "findings" },
+  { key: "vuln", title: "Уязвимости", sub: "Известные дыры", accent: "var(--red)", icon: "bug", scan: "vuln" },
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, SMB, RDP…", accent: "var(--orange)", icon: "alert", go: "findings" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", soon: "v1" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", soon: "v1" },
@@ -219,6 +219,7 @@ function wire() {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
     if (m.soon) { toast(`Модуль «${m.title}» появится в ${m.soon}`); return; }
+    if (m.scan) { startScan(m.scan); return; }
     show(m.go);
   }));
   const cb = $("#calibBtn");
@@ -315,7 +316,7 @@ async function startScan(type) {
   state.scanning = false;
   await refreshData();
   setStatus();
-  show(type === "full" ? "devices" : "dashboard");
+  show(type === "full" ? "devices" : type === "vuln" ? "findings" : "dashboard");
 }
 
 async function pollJob(jid) {

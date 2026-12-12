@@ -168,13 +168,188 @@ def _mock_services(ip: str) -> list[dict]:
             for p, n, prod in items]
 
 
-# ---- vulnerability scan (v0: structured placeholder) -----------------------
+# ---- vulnerability scan (NSE detection scripts) ----------------------------
+
+# Safe, detection-only NSE scripts (no exploitation, no brute force). nmap
+# runs each only against ports where its service matches, so passing the whole
+# set is fine. `vulners` (online CVE lookup) is intentionally left out — it
+# would send service versions to an external site.
+_VULN_SCRIPTS = ",".join([
+    "ssl-enum-ciphers", "ssh2-enum-algos", "ftp-anon",
+    "smb-protocols", "smb-security-mode", "smb2-security-mode",
+    "smb-vuln-ms17-010", "rdp-enum-encryption", "http-methods", "vnc-info",
+])
+
 
 def _vuln_scan(jid: str, target: str | None) -> int:
-    # v0 derives risk findings from known services; real NSE wiring comes in v1.
+    # Make sure we have something to scan: discover + port-scan if the DB is empty.
+    hosts = db.list_hosts()
+    if not hosts:
+        _set(jid, step="Обнаружение устройств…", progress=8)
+        _discover(target or netinfo.guess_subnet(), jid)
+        hosts = db.list_hosts()
+    if not db.list_services():
+        _set(jid, step="Сканирование портов…", progress=25)
+        _scan_ports(jid, None)
+
+    # Baseline findings from service rules (this clears old findings); NSE
+    # findings are appended afterwards so both show up together.
     _risk_review()
-    _set(jid, progress=90)
-    return len(db.list_hosts())
+
+    if not NMAP:
+        _mock_vuln()
+        return len(hosts)
+
+    targets = [target] if target else [h["ip"] for h in hosts]
+    total = max(len(targets), 1)
+    found = 0
+    for i, ip in enumerate(targets):
+        if not ip:
+            continue
+        ports = [str(s["port"]) for s in db.list_services(ip)]
+        if not ports:
+            continue
+        _set(jid, step=f"Проверка уязвимостей: {ip}",
+             progress=40 + int(55 * i / total))
+        xml = _nmap(["-sV", "-T4", "--script", _VULN_SCRIPTS,
+                     "-p", ",".join(sorted(set(ports), key=int)), "-oX", "-", ip])
+        found += _parse_vuln(xml)
+    return found
+
+
+def _parse_vuln(xml_text: str) -> int:
+    """Turn NSE <script> output into findings. Returns how many were added."""
+    if not xml_text.strip():
+        return 0
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return 0
+    added = 0
+    for host in root.findall("host"):
+        ip = None
+        for addr in host.findall("address"):
+            if addr.get("addrtype") == "ipv4":
+                ip = addr.get("addr")
+        if not ip:
+            continue
+        # Collect (port, script-id, output) from port scripts and host scripts.
+        scripts: list[tuple[int | None, str, str]] = []
+        ports = host.find("ports")
+        if ports is not None:
+            for p in ports.findall("port"):
+                portid = int(p.get("portid")) if p.get("portid") else None
+                for sc in p.findall("script"):
+                    scripts.append((portid, sc.get("id", ""), sc.get("output", "") or ""))
+        hs = host.find("hostscript")
+        if hs is not None:
+            for sc in hs.findall("script"):
+                scripts.append((None, sc.get("id", ""), sc.get("output", "") or ""))
+
+        for portid, sid, out in scripts:
+            fnd = _vuln_finding(sid, out)
+            if not fnd:
+                continue
+            sev, title, detail, rec = fnd
+            where = f" — порт {portid}" if portid else ""
+            db.add_finding(ip, sev, "Уязвимость", f"{title}{where}", detail, rec)
+            added += 1
+    return added
+
+
+def _vuln_finding(sid: str, out: str) -> tuple[str, str, str, str] | None:
+    """Map one script id + output to a finding, or None if nothing notable."""
+    low = out.lower()
+
+    # Any *-vuln-* script that confirms a vulnerability: generic high finding.
+    if "vulnerable" in low and "not vulnerable" not in low:
+        snippet = " ".join(out.split())[:200]
+        return ("high", f"Подтверждённая уязвимость ({sid})",
+                snippet, "Обновите прошивку/ПО устройства до актуальной версии.")
+
+    if sid == "ssl-enum-ciphers":
+        weak = [w for w in ("sslv3", "tlsv1.0", "tlsv1.1", "rc4", "export",
+                            " md5", "des-cbc") if w in low]
+        grade_weak = any(f"least strength: {g}" in low for g in ("c", "d", "e", "f"))
+        if weak or grade_weak:
+            return ("medium", "Слабое шифрование TLS/SSL",
+                    "Поддерживаются устаревшие протоколы или слабые шифры: "
+                    + (", ".join(sorted(set(weak))) or "низкая оценка стойкости") + ".",
+                    "Отключите SSLv3/TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+.")
+        return None
+
+    if sid == "ssh2-enum-algos":
+        weak = [w for w in ("diffie-hellman-group1-sha1", "ssh-rsa", "arcfour",
+                            "hmac-md5", "hmac-sha1", "-cbc") if w in low]
+        if weak:
+            return ("low", "Устаревшие алгоритмы SSH",
+                    "Сервер SSH поддерживает слабые алгоритмы: "
+                    + ", ".join(sorted(set(weak))) + ".",
+                    "Отключите устаревшие алгоритмы в настройках SSH-сервера.")
+        return None
+
+    if sid == "ftp-anon" and "anonymous ftp login allowed" in low:
+        return ("high", "Анонимный вход по FTP",
+                "FTP-сервер разрешает вход без пароля (anonymous).",
+                "Запретите анонимный доступ или отключите FTP.")
+
+    if sid in ("smb-security-mode", "smb2-security-mode") and (
+            "signing: disabled" in low or "not required" in low
+            or "message signing enabled but not required" in low):
+        return ("medium", "SMB без обязательной подписи",
+                "Подпись SMB не требуется — возможны атаки «человек посередине».",
+                "Включите обязательную подпись SMB.")
+
+    if sid == "smb-protocols" and ("smbv1" in low or "nt lm 0.12" in low):
+        return ("high", "Включён устаревший SMBv1",
+                "Протокол SMBv1 небезопасен (EternalBlue и др.).",
+                "Отключите SMBv1, используйте SMBv2/3.")
+
+    if sid == "rdp-enum-encryption" and ("ssl: false" in low
+            or "security layer: rdp" in low or "native rdp" in low):
+        return ("medium", "Слабое шифрование RDP",
+                "RDP использует устаревший уровень безопасности без TLS.",
+                "Включите уровень безопасности TLS/NLA для RDP.")
+
+    if sid == "http-methods":
+        risky = [m for m in ("put", "delete", "trace", "connect") if m in low]
+        if "potentially risky methods" in low or risky:
+            return ("low", "Опасные HTTP-методы",
+                    "Веб-сервер допускает методы: "
+                    + (", ".join(m.upper() for m in risky) or "см. детали") + ".",
+                    "Отключите неиспользуемые HTTP-методы на сервере.")
+        return None
+
+    if sid == "vnc-info":
+        return ("medium", "Открыт VNC",
+                "Удалённый рабочий стол VNC доступен по сети.",
+                "Ограничьте доступ к VNC, задайте сложный пароль или отключите.")
+
+    return None
+
+
+def _mock_vuln() -> None:
+    """Demo findings when nmap is absent, so the UI has believable data."""
+    hosts = db.list_hosts()
+    if not hosts:
+        return
+    ips = [h["ip"] for h in hosts]
+    samples = [
+        (0, "high", "Подтверждённая уязвимость (smb-vuln-ms17-010) — порт 445",
+         "State: VULNERABLE (MS17-010, EternalBlue).",
+         "Обновите Windows, отключите SMBv1."),
+        (1, "medium", "Слабое шифрование TLS/SSL — порт 443",
+         "Поддерживаются устаревшие протоколы: tlsv1.0, rc4.",
+         "Отключите TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+."),
+        (2, "high", "Анонимный вход по FTP — порт 21",
+         "FTP-сервер разрешает вход без пароля (anonymous).",
+         "Запретите анонимный доступ или отключите FTP."),
+        (3, "low", "Устаревшие алгоритмы SSH — порт 22",
+         "Сервер SSH поддерживает слабые алгоритмы: hmac-sha1, ssh-rsa.",
+         "Отключите устаревшие алгоритмы в настройках SSH-сервера."),
+    ]
+    for idx, sev, title, detail, rec in samples:
+        db.add_finding(ips[idx % len(ips)], sev, "Уязвимость", title, detail, rec)
 
 
 # ---- risk review (rules over discovered services) --------------------------
