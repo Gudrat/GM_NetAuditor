@@ -31,6 +31,10 @@ from . import db, log, netinfo, oui
 NMAP = shutil.which("nmap")
 NMCLI = shutil.which("nmcli")
 OPENSSL = shutil.which("openssl")   # used for AES in the TP-Link login handler
+# iw / tcpdump live in /usr/sbin, which isn't on the systemd service PATH.
+_SBIN = "/usr/sbin:/sbin:/usr/bin:/bin"
+IW = shutil.which("iw") or shutil.which("iw", path=_SBIN)
+TCPDUMP = shutil.which("tcpdump") or shutil.which("tcpdump", path=_SBIN)
 
 # ---- job registry ----------------------------------------------------------
 
@@ -132,6 +136,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "wifi":
             n = _wifi_scan(jid, target)
             _set(jid, summary=f"Wi-Fi: проверок {n}")
+        elif jtype == "deauth":
+            n = _deauth_scan(jid, target)
+            _set(jid, summary=f"Защита от deauth: проверок {n}")
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -1602,6 +1609,299 @@ def _wifi_findings(nets: list[dict]) -> int:
                        "Для аудита эфира подключите прибор по Wi-Fi.")
         added += 1
     return added
+
+
+# ---- deauth protection (PMF/WPA3 posture + passive deauth detector) --------
+#
+# Defensive only. Two parts:
+#   1) PMF/WPA3 posture — does the network protect its management frames?
+#      WPA3 (SAE) and 802.11w (PMF-required) make deauth/disassoc attacks fail.
+#      WPA2 without PMF is wide open to them. This shows the client *why* WPA3
+#      matters, as a result of analysis — not by performing the attack.
+#   2) Passive deauth detector — LISTEN for deauth/disassoc frames in the air
+#      (receive only, never transmit) and warn if a burst is seen, which host
+#      firewalls / antivirus cannot see (it is L2 Wi-Fi, below the OS). Needs a
+#      monitor-mode Wi-Fi adapter; the Pi's onboard radio supports neither
+#      monitor mode nor being freed from the appliance's own uplink, so on such
+#      hardware this part reports honestly that it needs a USB monitor adapter.
+
+
+def _wifi_iface() -> str:
+    for line in _iw(["dev"]).splitlines():
+        s = line.strip()
+        if s.startswith("Interface "):
+            return s.split()[1]
+    return "wlan0"
+
+
+def _iw(args: list[str], timeout: int = 25) -> str:
+    if not IW:
+        return ""
+    try:
+        p = subprocess.run([IW, *args], capture_output=True, text=True,
+                           timeout=timeout)
+        return p.stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _current_ap(iface: str):
+    """(bssid, ssid) of the AP we're associated with, or (None, None)."""
+    bssid = ssid = None
+    for raw in _iw(["dev", iface, "link"]).splitlines():
+        s = raw.strip()
+        if s.lower().startswith("connected to"):
+            bssid = s.split()[2].lower()
+        elif s.startswith("SSID:"):
+            ssid = s.split(":", 1)[1].strip()
+    return bssid, ssid
+
+
+def _ap_rsn(iface: str, bssid: str | None) -> dict:
+    """Read RSN posture (SAE / PMF) of the associated AP from the cached scan.
+
+    `scan dump` returns NetworkManager's last scan — no new scan, so it never
+    fights NM for the radio."""
+    info = {"sae": False, "mfp_capable": False, "mfp_required": False,
+            "found": False}
+    target = bssid.lower() if bssid else None
+    want = False
+    for raw in _iw(["dev", iface, "scan", "dump"]).splitlines():
+        if raw.startswith("BSS "):
+            b = raw[4:].split("(")[0].strip().lower()
+            assoc = "associated" in raw.lower()
+            want = (b == target) if target else assoc
+            continue
+        if not want:
+            continue
+        line = raw.strip()
+        if "Authentication suites:" in line:
+            info["found"] = True
+            if "SAE" in line:
+                info["sae"] = True
+        if "MFP-capable" in line:
+            info["found"] = True
+            info["mfp_capable"] = True
+        if "MFP-required" in line:
+            info["found"] = True
+            info["mfp_required"] = True
+    return info
+
+
+def _conn_security(iface: str) -> dict:
+    """Active connection's key-mgmt + PMF setting via nmcli."""
+    out = {"keymgmt": "", "pmf": None, "name": ""}
+    if not NMCLI:
+        return out
+    try:
+        act = subprocess.run(
+            [NMCLI, "-t", "-f", "NAME,DEVICE,TYPE", "connection", "show", "--active"],
+            capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return out
+    name = ""
+    for line in act.splitlines():
+        f = _split_nmcli(line)
+        if len(f) >= 3 and f[1] == iface and f[2] == "802-11-wireless":
+            name = f[0]
+            break
+    if not name:
+        return out
+    out["name"] = name
+    try:
+        det = subprocess.run(
+            [NMCLI, "-t", "-f",
+             "802-11-wireless-security.key-mgmt,802-11-wireless-security.pmf",
+             "connection", "show", name],
+            capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for line in det.splitlines():
+        if line.startswith("802-11-wireless-security.key-mgmt:"):
+            out["keymgmt"] = line.split(":", 1)[1].strip()
+        elif line.startswith("802-11-wireless-security.pmf:"):
+            v = line.split(":", 1)[1].strip()
+            try:
+                out["pmf"] = int(v.split()[0])
+            except (ValueError, IndexError):
+                out["pmf"] = None
+    return out
+
+
+def _deauth_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("Deauth")
+    log.log("Проверка защиты от deauth: смотрю PMF/WPA3 и слушаю эфир", "deauth")
+    _set(jid, step="Проверка защиты Wi-Fi (PMF/WPA3)…", progress=25)
+    n = _pmf_check(jid)
+    _set(jid, step="Поиск монитор-адаптера…", progress=70)
+    n += _deauth_listen(jid)
+    _set(jid, progress=97)
+    return n
+
+
+def _pmf_check(jid: str) -> int:
+    if not IW:
+        db.add_finding(None, "info", "Deauth", "Проверка PMF недоступна",
+                       "На приборе нет утилиты «iw» для чтения параметров Wi-Fi.",
+                       "Установите пакет iw: sudo apt install iw.")
+        return 1
+    iface = _wifi_iface()
+    bssid, ssid = _current_ap(iface)
+    if not ssid:
+        db.add_finding(None, "info", "Deauth", "Прибор не подключён к Wi-Fi",
+                       "Не удалось определить активную Wi-Fi сеть (возможно, "
+                       "прибор подключён по кабелю) — проверить защиту эфира нельзя.",
+                       "Подключите прибор к проверяемой сети по Wi-Fi.")
+        return 1
+    rsn = _ap_rsn(iface, bssid)
+    sec = _conn_security(iface)
+    km = (sec.get("keymgmt") or "").lower()
+    pmf = sec.get("pmf")
+    label = f"«{ssid}»"
+    # Explain what deauth is, once, in the detail text.
+    about = ("Deauth-атака рассылает поддельные кадры «отключения», выбивая "
+             "устройства из Wi-Fi. Защита кадров управления (PMF/802.11w, "
+             "обязательная в WPA3) делает такие кадры недействительными.")
+
+    protected = (km == "sae") or (pmf == 3) or rsn.get("mfp_required")
+    log.log(f"{ssid}: авторизация роутера={'SAE+PSK' if rsn.get('sae') else 'PSK'}, "
+            f"MFP={'required' if rsn.get('mfp_required') else ('capable' if rsn.get('mfp_capable') else 'нет')}, "
+            f"подключение прибора={km or '?'}, pmf={pmf}", "deauth")
+
+    if protected:
+        db.add_finding(
+            None, "info", "Deauth", "Сеть защищена от deauth (PMF/WPA3)",
+            f"Сеть {label}: подключение использует "
+            + ("WPA3 (SAE)" if km == "sae" else "обязательную защиту кадров (PMF)")
+            + f". {about} Здесь она включена — deauth не сработает.",
+            "Действий не требуется. Держите режим WPA3 / обязательный PMF.")
+        return 1
+    if rsn.get("sae") or rsn.get("mfp_capable"):
+        db.add_finding(
+            None, "medium", "Deauth",
+            "Сеть уязвима к deauth, хотя роутер умеет WPA3/PMF",
+            f"Сеть {label}: роутер поддерживает WPA3/защиту кадров "
+            f"(MFP-capable), но текущее подключение идёт по WPA2-PSK без "
+            f"обязательного PMF (key-mgmt={km or '?'}). {about} Сейчас устройства "
+            "можно выбить из сети.",
+            "Включите на роутере режим «WPA3» или «WPA2/WPA3» с обязательным PMF "
+            "(802.11w = required); на приборе и клиентах подключайтесь по WPA3.")
+        return 1
+    db.add_finding(
+        None, "high", "Deauth", "Сеть уязвима к deauth (нет WPA3/PMF)",
+        f"Сеть {label}: ни WPA3 (SAE), ни защиты кадров управления (PMF) не "
+        f"обнаружено. {about} Любой в радиусе действия может принудительно "
+        "отключать ваши устройства от Wi-Fi.",
+        "Переключите роутер на WPA3 (или WPA2 с обязательным PMF/802.11w), если "
+        "оборудование поддерживает.")
+    return 1
+
+
+def _monitor_iface(uplink: str):
+    """Find a Wi-Fi interface usable for passive sniffing: not the appliance's
+    own uplink, and either already in monitor mode or monitor-capable. Returns
+    (iface, already_monitor) or (None, False). On the Pi's onboard-only radio
+    this is always None, so the detector degrades gracefully."""
+    ifaces = []
+    cur = None
+    for raw in _iw(["dev"]).splitlines():
+        s = raw.strip()
+        if s.startswith("Interface "):
+            cur = {"name": s.split()[1], "type": "", "phy": ""}
+            ifaces.append(cur)
+        elif cur is not None and s.startswith("type "):
+            cur["type"] = s.split(None, 1)[1].strip()
+        elif cur is not None and s.startswith("wiphy "):
+            cur["phy"] = "phy" + s.split()[1]
+    for it in ifaces:
+        if it["name"] == uplink:
+            continue
+        if it["type"] == "monitor":
+            return it["name"], True
+        modes = _iw(["phy", it["phy"], "info"]) if it["phy"] else ""
+        if "* monitor" in modes:
+            return it["name"], False
+    return None, False
+
+
+def _deauth_listen(jid: str) -> int:
+    """Passively count deauth/disassoc frames on a monitor-capable adapter.
+
+    Receive-only: never transmits. Needs a monitor-mode Wi-Fi adapter separate
+    from the uplink; if none, reports that honestly."""
+    uplink = _wifi_iface()
+    iface, ready = _monitor_iface(uplink)
+    if not iface or not TCPDUMP:
+        why = []
+        if not iface:
+            why.append("нет Wi-Fi адаптера с режимом мониторинга (встроенный "
+                       "радиомодуль его не поддерживает и занят связью прибора)")
+        if not TCPDUMP:
+            why.append("не установлен tcpdump для перехвата")
+        log.log("Живой перехват deauth недоступен: " + "; ".join(why), "deauth")
+        db.add_finding(
+            None, "info", "Deauth", "Живой перехват deauth-атак недоступен",
+            "Пассивное прослушивание эфира требует отдельного USB Wi-Fi адаптера "
+            "с режимом мониторинга: " + "; ".join(why) + ". Проверка PMF/WPA3 "
+            "выше уже показывает, уязвима ли сеть к deauth.",
+            "Чтобы ловить сами атаки в реальном времени, подключите к прибору "
+            "USB Wi-Fi адаптер с поддержкой monitor-режима и установите tcpdump.")
+        return 1
+    secs = 20
+    log.log(f"Слушаю эфир на {iface} {secs}с (только приём, deauth/disassoc)…",
+            "deauth")
+    restore = False
+    try:
+        if not ready:
+            subprocess.run(["ip", "link", "set", iface, "down"], timeout=10)
+            _iw(["dev", iface, "set", "type", "monitor"])
+            subprocess.run(["ip", "link", "set", iface, "up"], timeout=10)
+            restore = True
+        count = _count_deauth(iface, secs)
+    finally:
+        if restore:
+            subprocess.run(["ip", "link", "set", iface, "down"], timeout=10)
+            _iw(["dev", iface, "set", "type", "managed"])
+            subprocess.run(["ip", "link", "set", iface, "up"], timeout=10)
+    if count is None:
+        db.add_finding(None, "info", "Deauth", "Не удалось прослушать эфир",
+                       f"Перехват на {iface} не запустился.",
+                       "Проверьте адаптер и tcpdump.")
+        return 1
+    log.log(f"Эфир: deauth/disassoc кадров за {secs}с — {count}", "deauth")
+    if count >= 10:
+        db.add_finding(
+            None, "high", "Deauth", "Похоже на идущую deauth-атаку",
+            f"За {secs}с в эфире поймано {count} кадров «отключения» "
+            "(deauth/disassoc) — это признак того, что кто-то выбивает устройства "
+            "из Wi-Fi. Такую атаку не видят ни антивирус, ни файрвол на ПК.",
+            "Если вы не запускали тест сами: включите WPA3/обязательный PMF — "
+            "он нейтрализует атаку; найдите источник по уровню сигнала и примите "
+            "меры. Единичные кадры при переключении устройств — норма.")
+        return 1
+    db.add_finding(
+        None, "info", "Deauth", "Deauth-атак в эфире не замечено",
+        f"За {secs}с поймано {count} кадров «отключения» — в пределах нормы "
+        "(штатные переключения устройств).",
+        "Запускайте проверку периодически, особенно если устройства сами "
+        "отваливаются от Wi-Fi.")
+    return 1
+
+
+def _count_deauth(iface: str, seconds: int):
+    """Count 802.11 deauth/disassoc frames via tcpdump. Receive-only."""
+    if not TCPDUMP:
+        return None
+    flt = "type mgt subtype deauth or type mgt subtype disassoc"
+    try:
+        p = subprocess.run([TCPDUMP, "-i", iface, "-nn", "-l", flt],
+                           capture_output=True, text=True, timeout=seconds)
+        out = p.stdout
+    except subprocess.TimeoutExpired as e:  # expected: we stop it by timeout
+        out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return sum(1 for ln in out.splitlines() if "Deauth" in ln or "Disassoc" in ln)
 
 
 # ---- nmap helpers ----------------------------------------------------------

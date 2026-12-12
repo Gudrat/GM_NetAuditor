@@ -38,6 +38,7 @@ const MODULES = [
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes", cat: "Изменение" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router", cat: "Роутер" },
   { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi" },
+  { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
 ];
 
@@ -437,8 +438,8 @@ function findingCard(f) {
 
 // Findings grouped under a header per category, so each finding is tied to the
 // module it came from.
-const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "Изменение"];
-const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "Изменение": "diff" };
+const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "Deauth", "Изменение"];
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "Deauth": "shield", "Изменение": "diff" };
 
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
