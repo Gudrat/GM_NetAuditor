@@ -2318,23 +2318,46 @@ def _mitm_arp(jid: str) -> int:
             "Действий не требуется.")
         added += 1
 
-    # 2) one MAC answering for several IPs — ARP poisoning signature
-    mac_ips: dict[str, set] = {}
+    # 2) one MAC answering for several IPs — ARP poisoning signature.
+    # Guard against false positives: a phone with MAC randomization cycling
+    # DHCP leases leaves several STALE entries under one locally-administered
+    # MAC — that's benign, not a spoofer. Only flag when the gateway is involved,
+    # or when the duplicate is on a real (non-randomized) MAC with entries that
+    # are actively present now (not merely STALE).
+    live = {"REACHABLE", "DELAY", "PROBE"}
+    mac_ips: dict[str, list] = {}
     for ip, m, st in neigh:
-        mac_ips.setdefault(m, set()).add(ip)
-    for m, ips in mac_ips.items():
-        if len(ips) >= 2:
-            sev = "high" if gw in ips else "medium"
-            db.add_finding(
-                None, sev, "MITM", "Один MAC выдаёт себя за несколько адресов",
-                f"MAC {m} отвечает сразу за адреса: {', '.join(sorted(ips))}"
-                + (" (включая шлюз)" if gw in ips else "")
-                + ". Так ведёт себя ARP-спуфер, перенаправляющий чужой трафик "
-                "через себя.",
-                "Найдите устройство с этим MAC и отключите его; включите защиту "
-                "от ARP-спуфинга на роутере, если она есть.")
-            added += 1
+        mac_ips.setdefault(m, []).append((ip, st))
+    for m, entries in mac_ips.items():
+        ips = {ip for ip, _ in entries}
+        if len(ips) < 2:
+            continue
+        gw_in = gw in ips
+        active = sum(1 for _, st in entries if st in live)
+        if not gw_in and (_is_local_mac(m) or active < 2):
+            continue  # randomized client MAC / only stale leases → benign
+        sev = "high" if gw_in else "medium"
+        db.add_finding(
+            None, sev, "MITM", "Один MAC выдаёт себя за несколько адресов",
+            f"MAC {m} отвечает сразу за адреса: {', '.join(sorted(ips))}"
+            + (" (включая шлюз)" if gw_in else "")
+            + ". Так ведёт себя ARP-спуфер, перенаправляющий чужой трафик "
+            "через себя.",
+            "Найдите устройство с этим MAC и отключите его; включите защиту "
+            "от ARP-спуфинга на роутере, если она есть.")
+        added += 1
     return added
+
+
+def _is_local_mac(mac: str) -> bool:
+    """True for a locally-administered (usually privacy-randomized) MAC."""
+    oc = _mac_octets(mac)
+    if not oc:
+        return False
+    try:
+        return bool(int(oc[0], 16) & 0x02)
+    except ValueError:
+        return False
 
 
 def _mitm_dhcp(jid: str) -> int:
