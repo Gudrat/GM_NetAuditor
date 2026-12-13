@@ -25,6 +25,7 @@ const I = {
   shieldalert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>',
   gauge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
   filetext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+  activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>',
 };
 
 /* device type → Russian label */
@@ -45,6 +46,7 @@ const MODULES = [
   { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
+  { key: "speed", title: "Скорость интернета", sub: "Пинг, загрузка, отдача", accent: "var(--green)", icon: "activity", scan: "speed", cat: "Скорость", warn: "Тест использует реальный трафик и обращается к внешнему серверу (Cloudflare) для измерения скорости. Запустить?" },
 ];
 
 const TABS = [
@@ -622,8 +624,8 @@ function findingCard(f) {
 
 // Findings grouped under a header per category, so each finding is tied to the
 // module it came from.
-const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "Deauth", "MITM", "Изменение"];
-const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "Deauth": "shield", "MITM": "shieldalert", "Изменение": "diff" };
+const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "Deauth", "MITM", "Скорость", "Изменение"];
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "Deauth": "shield", "MITM": "shieldalert", "Скорость": "activity", "Изменение": "diff" };
 
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
