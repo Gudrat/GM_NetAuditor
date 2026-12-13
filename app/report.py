@@ -120,8 +120,18 @@ def build_html() -> str:
   .ok {{ color: #16a34a; }}
   footer {{ margin-top: 26px; color: #94a3b8; font-size: 12px;
            border-top: 1px solid #e2e8f0; padding-top: 10px; }}
-  @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }} }}
+  .bar {{ display: flex; gap: 10px; margin-bottom: 18px; }}
+  .bar a, .bar button {{ font: inherit; font-size: 15px; font-weight: 600;
+    cursor: pointer; border-radius: 10px; padding: 10px 18px; text-decoration: none;
+    border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; }}
+  .bar a.primary {{ background: #6366f1; border-color: #6366f1; color: #fff; }}
+  @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }}
+    .bar {{ display: none; }} }}
 </style></head><body>
+<div class="bar">
+  <a class="primary" href="/index.html">← Назад к прибору</a>
+  <button onclick="window.print()">Печать / Сохранить в PDF</button>
+</div>
 <header>
   <div><h1>NetAuditor — отчёт о безопасности сети</h1>
     <div class="sub">Сеть {_esc(netinfo.guess_subnet(ip))} · прибор {_esc(ip)}
