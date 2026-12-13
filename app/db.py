@@ -207,6 +207,21 @@ def upsert_service(ip, port, proto="tcp", name=None, product=None, version=None)
         c.commit()
 
 
+def prune_services(ip, keep_ports) -> None:
+    """Drop services of `ip` whose port isn't in `keep_ports` — so a port that
+    was closed since the last scan (e.g. after disabling UPnP) stops being
+    reported. Called after a fresh port scan of that host."""
+    ports = [int(p) for p in keep_ports]
+    with _LOCK, _connect() as c:
+        if ports:
+            ph = ",".join("?" * len(ports))
+            c.execute(f"DELETE FROM services WHERE ip=? AND port NOT IN ({ph})",
+                      (ip, *ports))
+        else:
+            c.execute("DELETE FROM services WHERE ip=?", (ip,))
+        c.commit()
+
+
 def list_services(ip=None):
     if ip:
         return _query("SELECT * FROM services WHERE ip=? ORDER BY port", (ip,))

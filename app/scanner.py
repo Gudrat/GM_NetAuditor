@@ -290,6 +290,7 @@ def _scan_ports(jid: str, target: str | None, fast: bool = False) -> int:
         for s in services:
             db.upsert_service(ip, s["port"], s.get("proto", "tcp"),
                               s.get("name"), s.get("product"), s.get("version"))
+        db.prune_services(ip, [s["port"] for s in services])  # drop now-closed ports
         _set(jid, step=f"Порты: {ip}", progress=45 + int(40 * (i + 1) / total))
     return total
 
@@ -1299,6 +1300,7 @@ def _router_check(jid: str, target: str | None = None) -> int:
     for s in services:
         db.upsert_service(gw, s["port"], s.get("proto", "tcp"),
                           s.get("name"), s.get("product"), s.get("version"))
+    db.prune_services(gw, [s["port"] for s in services])  # drop now-closed ports
 
     found = 0
     seen = {s["port"] for s in services}
