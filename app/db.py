@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS state (
   value   TEXT,
   updated REAL
 );
+CREATE TABLE IF NOT EXISTS scores (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  score   INTEGER NOT NULL,
+  high    INTEGER,
+  medium  INTEGER,
+  low     INTEGER,
+  created REAL NOT NULL
+);
 """
 
 
@@ -227,6 +235,53 @@ def clear_findings(category=None):
         _write("DELETE FROM findings")
     else:
         _write("DELETE FROM findings WHERE category=?", (category,))
+
+
+# ---- security score (overall posture, 0–100) + history ---------------------
+
+# Penalty per finding by severity; "info" findings are neutral (many are
+# positive, e.g. "сеть защищена"). A clean network stays at 100.
+_SCORE_WEIGHT = {"high": 15, "medium": 7, "low": 2, "info": 0}
+
+
+def _grade(score: int) -> str:
+    if score >= 90:
+        return "Отлично"
+    if score >= 75:
+        return "Хорошо"
+    if score >= 50:
+        return "Средне"
+    if score >= 25:
+        return "Слабо"
+    return "Критично"
+
+
+def security_score() -> dict:
+    """Overall 0–100 posture score from the current findings, plus a breakdown."""
+    counts = {"high": 0, "medium": 0, "low": 0, "info": 0}
+    for r in _query("SELECT severity, COUNT(*) AS c FROM findings GROUP BY severity"):
+        counts[r["severity"]] = counts.get(r["severity"], 0) + r["c"]
+    penalty = sum(_SCORE_WEIGHT.get(s, 0) * n for s, n in counts.items())
+    score = max(0, 100 - penalty)
+    return {"score": score, "grade": _grade(score), "counts": counts}
+
+
+def snapshot_score() -> None:
+    """Record the current score for the trend chart (keep the last 500)."""
+    s = security_score()
+    c = s["counts"]
+    _write("INSERT INTO scores(score, high, medium, low, created) "
+           "VALUES(?,?,?,?,?)",
+           (s["score"], c["high"], c["medium"], c["low"], time.time()))
+    _write("DELETE FROM scores WHERE id NOT IN "
+           "(SELECT id FROM scores ORDER BY id DESC LIMIT 500)")
+
+
+def score_history(limit: int = 60):
+    rows = _query("SELECT score, high, medium, low, created FROM scores "
+                  "ORDER BY id DESC LIMIT ?", (limit,))
+    rows.reverse()
+    return rows
 
 
 # ---- key/value state (e.g. the change-detection baseline) ------------------

@@ -89,6 +89,27 @@ main {
 .btn-sec:active { transform: translateY(1px) scale(.995); }
 .btn-sec .ic { width: 22px; height: 22px; display: inline-flex; color: var(--muted); }
 
+/* security score card (dashboard) */
+.scorecard {
+  background: var(--surface2); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.sc-main { display: flex; align-items: center; gap: 18px; }
+.sc-num { font-size: 52px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.sc-num span { font-size: 18px; font-weight: 600; color: var(--muted); }
+.sc-meta { display: flex; flex-direction: column; gap: 8px; }
+.sc-grade { display: flex; align-items: center; gap: 7px; font-size: 18px; font-weight: 800; }
+.sc-grade .ic { width: 22px; height: 22px; display: inline-flex; }
+.sc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-chip {
+  font-size: 12px; font-weight: 700; color: var(--text);
+  border: 1px solid var(--c); border-left: 4px solid var(--c);
+  border-radius: 7px; padding: 2px 9px;
+}
+.spark { width: 100%; height: 42px; display: block; }
+.sc-report { flex: none; width: 100%; padding: 12px; font-size: 15px; }
+
 /* progress */
 .progress { margin: 14px 2px 4px; }
 .progress .bar { height: 10px; border-radius: 8px; background: var(--surface2); overflow: hidden; }

@@ -11,7 +11,8 @@ from urllib.parse import urlparse
 
 import subprocess
 
-from . import __version__, calib, db, log, netinfo, notify, scanner, scheduler, wifi
+from . import (__version__, calib, db, log, netinfo, notify, report, scanner,
+               scheduler, wifi)
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -54,6 +55,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", _CTYPES.get(ext, "application/octet-stream"))
         self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, text, code=200):
+        body = text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -189,6 +199,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(db.list_findings())
         elif path == "/api/active":
             self._send_json({"job": scanner.active_job()})
+        elif path == "/api/score":
+            self._send_json({**db.security_score(),
+                             "history": db.score_history()})
+        elif path == "/api/report":
+            self._send_html(report.build_html())
         elif path == "/api/scans":
             self._send_json(db.list_scans())
         elif path == "/api/logs":

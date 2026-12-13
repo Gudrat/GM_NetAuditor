@@ -55,7 +55,7 @@ const TABS = [
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], settings: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
+const state = { info: null, hosts: [], findings: [], services: [], settings: null, score: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
   wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false },
   logs: [], logsLoading: false };
 
@@ -124,10 +124,10 @@ function dataSig() {
 
 async function refreshScanData() {
   try {
-    const [h, f, s] = await Promise.all([
-      api("/api/hosts"), api("/api/findings"), api("/api/services"),
+    const [h, f, s, sc] = await Promise.all([
+      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/score"),
     ]);
-    state.hosts = h; state.findings = f; state.services = s;
+    state.hosts = h; state.findings = f; state.services = s; state.score = sc;
   } catch { return false; }
   const sig = dataSig();
   if (sig !== _dataSig) { _dataSig = sig; return true; }
@@ -198,8 +198,8 @@ function setStatus(forced) {
 
 async function refreshData() {
   try {
-    [state.hosts, state.findings, state.services, state.settings] = await Promise.all([
-      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"),
+    [state.hosts, state.findings, state.services, state.settings, state.score] = await Promise.all([
+      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"), api("/api/score"),
     ]);
   } catch { /* keep old */ }
 }
@@ -281,12 +281,50 @@ function viewDashboard() {
     </div>`;
   }).join("");
   return `<div class="wrap">
+    ${scoreCard()}
     <button class="hero" id="scanBtn" ${state.scanning ? "disabled" : ""}>
       <span class="ic">${I.radar}</span>
       <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"}</span></span>
     </button>
     ${prog}
     <div class="modlist">${tiles}</div>
+  </div>`;
+}
+
+function scoreColor(n) {
+  return n >= 75 ? "var(--green)" : (n >= 50 ? "var(--orange)" : "var(--red)");
+}
+
+function sparkline(hist) {
+  if (!hist || hist.length < 2) return "";
+  const w = 300, h = 42, pad = 3;
+  const n = hist.length;
+  const xs = hist.map((_, i) => pad + i * (w - 2 * pad) / (n - 1));
+  const ys = hist.map((p) => pad + (100 - (p.score || 0)) * (h - 2 * pad) / 100);
+  const pts = xs.map((x, i) => `${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const last = hist[n - 1].score || 0;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <polyline points="${pts}" fill="none" stroke="${scoreColor(last)}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+
+function scoreCard() {
+  const sc = state.score;
+  if (!sc) return "";
+  const c = sc.counts || {};
+  const col = scoreColor(sc.score);
+  const chips = [["high", "Критич.", "var(--red)"], ["medium", "Важно", "var(--orange)"],
+                 ["low", "Низк.", "var(--sky)"], ["info", "Инфо", "var(--muted)"]]
+    .map(([k, lbl, cc]) => `<span class="sc-chip" style="--c:${cc}">${lbl} ${c[k] || 0}</span>`).join("");
+  return `<div class="scorecard">
+    <div class="sc-main">
+      <div class="sc-num" style="color:${col}">${sc.score}<span>/100</span></div>
+      <div class="sc-meta">
+        <div class="sc-grade" style="color:${col}"><span class="ic">${I.gauge}</span>${esc(sc.grade)}</div>
+        <div class="sc-chips">${chips}</div>
+      </div>
+    </div>
+    ${sparkline(sc.history)}
+    <button class="btn-sec sc-report" id="reportBtn"><span class="ic">${I.filetext}</span>Экспорт отчёта</button>
   </div>`;
 }
 
@@ -771,6 +809,11 @@ function emptyBlock(icon, title, sub) {
 function wire() {
   const btn = $("#scanBtn");
   if (btn) btn.addEventListener("click", () => startScan("discovery"));
+  const rep = $("#reportBtn");
+  if (rep) rep.addEventListener("click", () => {
+    const w = window.open("/api/report", "_blank");
+    if (!w) { toast("Отчёт открыт в этой вкладке"); location.href = "/api/report"; }
+  });
   document.querySelectorAll(".row-hit").forEach((t) => t.addEventListener("click", () => {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;

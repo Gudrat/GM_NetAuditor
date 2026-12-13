@@ -1,0 +1,141 @@
+"""Self-contained, print-friendly HTML security report.
+
+Built from the current database state (score, findings, devices) with inline
+CSS so it opens and prints anywhere — no external assets. Served at
+GET /api/report; the user can view it, print it, or save it as PDF.
+"""
+
+import html
+import time
+
+from . import __version__, db, netinfo
+
+_SEV = {
+    "high": ("Критично", "#dc2626"),
+    "medium": ("Важно", "#ea580c"),
+    "low": ("Низкое", "#0284c7"),
+    "info": ("Инфо", "#475569"),
+}
+_CATS = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi",
+         "Deauth", "MITM", "Изменение"]
+
+
+def _esc(s) -> str:
+    return html.escape(str(s or ""))
+
+
+def _grade_color(score: int) -> str:
+    if score >= 75:
+        return "#16a34a"
+    if score >= 50:
+        return "#ea580c"
+    return "#dc2626"
+
+
+def build_html() -> str:
+    sc = db.security_score()
+    score, grade, counts = sc["score"], sc["grade"], sc["counts"]
+    findings = db.list_findings()
+    hosts = db.list_hosts()
+    ip = netinfo.get_lan_ip()
+    now = time.strftime("%d.%m.%Y %H:%M")
+
+    # group findings by category, in the usual order
+    groups = {}
+    for f in findings:
+        groups.setdefault(f.get("category") or "Прочее", []).append(f)
+    ordered = [c for c in _CATS if c in groups] + \
+              [c for c in groups if c not in _CATS]
+
+    chips = "".join(
+        f'<span class="chip" style="background:{_SEV[s][1]}">'
+        f'{_SEV[s][0]}: {counts.get(s, 0)}</span>'
+        for s in ("high", "medium", "low", "info"))
+
+    blocks = []
+    for cat in ordered:
+        items = groups[cat]
+        rows = []
+        for f in items:
+            label, color = _SEV.get(f.get("severity"), ("—", "#475569"))
+            where = f' · {_esc(f.get("ip"))}' if f.get("ip") else ""
+            rec = f.get("recommendation")
+            rows.append(
+                f'<div class="f"><div class="f-h">'
+                f'<span class="sev" style="background:{color}">{label}</span>'
+                f'<b>{_esc(f.get("title"))}</b><span class="where">{where}</span>'
+                f'</div><div class="f-d">{_esc(f.get("detail"))}</div>'
+                + (f'<div class="f-r"><u>Рекомендация:</u> {_esc(rec)}</div>'
+                   if rec else "")
+                + "</div>")
+        blocks.append(
+            f'<h2>{_esc(cat)} <span class="cnt">{len(items)}</span></h2>'
+            + "".join(rows))
+    findings_html = "".join(blocks) or "<p class='ok'>Находок нет.</p>"
+
+    host_rows = []
+    for h in sorted(hosts, key=lambda x: db._ip_sort_key(x["ip"])):
+        if not h.get("online"):
+            continue
+        name = h.get("name") or h.get("hostname") or ""
+        host_rows.append(
+            f"<tr><td>{_esc(h['ip'])}</td><td>{_esc(h.get('mac'))}</td>"
+            f"<td>{_esc(h.get('vendor'))}</td><td>{_esc(name)}</td></tr>")
+    hosts_html = ("".join(host_rows)
+                  or "<tr><td colspan=4>Устройства не обнаружены</td></tr>")
+
+    return f"""<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetAuditor — отчёт {now}</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+         color: #0f172a; margin: 0; padding: 28px; background: #fff; }}
+  header {{ display: flex; justify-content: space-between; align-items: flex-start;
+           border-bottom: 2px solid #e2e8f0; padding-bottom: 16px; }}
+  h1 {{ margin: 0; font-size: 22px; }}
+  .sub {{ color: #64748b; font-size: 13px; margin-top: 4px; }}
+  .score {{ text-align: center; min-width: 140px; }}
+  .score .n {{ font-size: 46px; font-weight: 800; line-height: 1;
+              color: {_grade_color(score)}; }}
+  .score .g {{ font-weight: 700; color: {_grade_color(score)}; }}
+  .chips {{ margin: 16px 0; }}
+  .chip {{ color: #fff; border-radius: 999px; padding: 4px 11px; font-size: 12px;
+          font-weight: 700; margin-right: 6px; display: inline-block; }}
+  h2 {{ font-size: 16px; margin: 22px 0 8px; border-left: 4px solid #6366f1;
+        padding-left: 9px; }}
+  .cnt {{ color: #94a3b8; font-weight: 600; font-size: 13px; }}
+  .f {{ border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;
+        margin-bottom: 8px; }}
+  .f-h {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+  .sev {{ color: #fff; border-radius: 5px; padding: 1px 8px; font-size: 11px;
+         font-weight: 700; }}
+  .where {{ color: #94a3b8; font-size: 12px; }}
+  .f-d {{ color: #334155; font-size: 13px; margin-top: 5px; }}
+  .f-r {{ color: #475569; font-size: 13px; margin-top: 5px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid #eef2f7; }}
+  th {{ color: #64748b; }}
+  .ok {{ color: #16a34a; }}
+  footer {{ margin-top: 26px; color: #94a3b8; font-size: 12px;
+           border-top: 1px solid #e2e8f0; padding-top: 10px; }}
+  @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }} }}
+</style></head><body>
+<header>
+  <div><h1>NetAuditor — отчёт о безопасности сети</h1>
+    <div class="sub">Сеть {_esc(netinfo.guess_subnet(ip))} · прибор {_esc(ip)}
+      · {now}</div></div>
+  <div class="score"><div class="n">{score}</div>
+    <div class="g">{_esc(grade)}</div>
+    <div class="sub">из 100</div></div>
+</header>
+<div class="chips">{chips}</div>
+<h2 style="border:none;padding:0;margin-top:18px">Находки</h2>
+{findings_html}
+<h2>Устройства в сети</h2>
+<table><thead><tr><th>IP</th><th>MAC</th><th>Производитель</th>
+<th>Имя</th></tr></thead><tbody>{hosts_html}</tbody></table>
+<footer>Сформировано NetAuditor v{_esc(__version__)} · {now}.
+Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
+</body></html>"""

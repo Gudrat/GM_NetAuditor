@@ -171,6 +171,10 @@ def _run_job(jid: str) -> None:
             _PROCS.pop(jid, None)
         _set(jid, progress=100, finished=time.time())
         db.record_scan(get_job(jid))
+        try:
+            db.snapshot_score()   # feed the security-score trend
+        except Exception:  # noqa: BLE001 - never let bookkeeping fail a scan
+            pass
 
 
 # ---- full chained scan -----------------------------------------------------
