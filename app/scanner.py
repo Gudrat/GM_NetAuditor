@@ -15,6 +15,7 @@ import json
 import random
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
@@ -35,6 +36,8 @@ OPENSSL = shutil.which("openssl")   # used for AES in the TP-Link login handler
 _SBIN = "/usr/sbin:/sbin:/usr/bin:/bin"
 IW = shutil.which("iw") or shutil.which("iw", path=_SBIN)
 TCPDUMP = shutil.which("tcpdump") or shutil.which("tcpdump", path=_SBIN)
+IP = shutil.which("ip") or shutil.which("ip", path=_SBIN)
+PING = shutil.which("ping") or shutil.which("ping", path=_SBIN)
 
 # ---- job registry ----------------------------------------------------------
 
@@ -149,6 +152,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "deauth":
             n = _deauth_scan(jid, target)
             _set(jid, summary=f"Защита от deauth: проверок {n}")
+        elif jtype == "mitm":
+            n = _mitm_scan(jid, target)
+            _set(jid, summary=f"Защита от MITM: проверок {n}")
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -1863,16 +1869,16 @@ def _deauth_listen(jid: str) -> int:
     restore = False
     try:
         if not ready:
-            subprocess.run(["ip", "link", "set", iface, "down"], timeout=10)
+            subprocess.run([IP or "ip", "link", "set", iface, "down"], timeout=10)
             _iw(["dev", iface, "set", "type", "monitor"])
-            subprocess.run(["ip", "link", "set", iface, "up"], timeout=10)
+            subprocess.run([IP or "ip", "link", "set", iface, "up"], timeout=10)
             restore = True
         count = _count_deauth(iface, secs)
     finally:
         if restore:
-            subprocess.run(["ip", "link", "set", iface, "down"], timeout=10)
+            subprocess.run([IP or "ip", "link", "set", iface, "down"], timeout=10)
             _iw(["dev", iface, "set", "type", "managed"])
-            subprocess.run(["ip", "link", "set", iface, "up"], timeout=10)
+            subprocess.run([IP or "ip", "link", "set", iface, "up"], timeout=10)
     if count is None:
         db.add_finding(None, "info", "Deauth", "Не удалось прослушать эфир",
                        f"Перехват на {iface} не запустился.",
@@ -1912,6 +1918,365 @@ def _count_deauth(iface: str, seconds: int):
     except (OSError, subprocess.SubprocessError):
         return None
     return sum(1 for ln in out.splitlines() if "Deauth" in ln or "Disassoc" in ln)
+
+
+# ---- MITM protection (ARP-spoof / gateway integrity, rogue DHCP, DNS) ------
+#
+# Defensive, LAN-local. Three passive/standard-client checks that catch a
+# man-in-the-middle on the home network — attacks a host firewall/antivirus
+# cannot see because they happen below the OS (L2/L3 on the wire):
+#   1) ARP / gateway integrity — has the gateway's MAC changed (ARP spoofing),
+#      and does any single MAC answer for several IPs (classic ARP poisoning)?
+#   2) Rogue DHCP — a standard DHCPDISCOVER (what every device sends on connect,
+#      never a REQUEST, so no lease is taken) and flag any DHCP server that is
+#      not the gateway.
+#   3) DNS integrity — which resolvers the network hands out, and whether a
+#      well-known public domain resolves to a LAN/loopback address (hijack).
+
+
+def _run_ip(args: list[str], timeout: int = 10) -> str:
+    if not IP:
+        return ""
+    try:
+        return subprocess.run([IP, *args], capture_output=True, text=True,
+                              timeout=timeout).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _ip_neigh() -> list[tuple[str, str, str]]:
+    """(ip, mac, state) from the live neighbour (ARP) table."""
+    res = []
+    for ln in _run_ip(["neigh", "show"]).splitlines():
+        p = ln.split()
+        if "lladdr" in p:
+            try:
+                res.append((p[0], p[p.index("lladdr") + 1].lower(), p[-1]))
+            except (ValueError, IndexError):
+                pass
+    return res
+
+
+def _is_private(ip: str) -> bool:
+    try:
+        o = [int(x) for x in ip.split(".")]
+    except ValueError:
+        return False
+    if len(o) != 4:
+        return False
+    return (o[0] == 10 or (o[0] == 172 and 16 <= o[1] <= 31)
+            or (o[0] == 192 and o[1] == 168) or (o[0] == 169 and o[1] == 254)
+            or o[0] == 127)
+
+
+def _mitm_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("MITM")
+    log.log("Проверка защиты от MITM: ARP/шлюз, DHCP, DNS", "mitm")
+    n = 0
+    _set(jid, step="Проверка ARP и MAC шлюза…", progress=20)
+    n += _mitm_arp(jid)
+    _check_cancel()
+    _set(jid, step="Поиск посторонних DHCP-серверов…", progress=55)
+    n += _mitm_dhcp(jid)
+    _check_cancel()
+    _set(jid, step="Проверка целостности DNS…", progress=85)
+    n += _mitm_dns(jid)
+    _set(jid, progress=97)
+    return n
+
+
+def _mitm_arp(jid: str) -> int:
+    gw = netinfo.guess_gateway()
+    if not IP:
+        db.add_finding(None, "info", "MITM", "Проверка ARP недоступна",
+                       "На приборе нет утилиты «ip» для чтения ARP-таблицы.",
+                       "Установите пакет iproute2.")
+        return 1
+    neigh = _ip_neigh()
+    gw_macs = sorted({m for ip, m, st in neigh if ip == gw})
+    if not gw_macs and PING:  # table may be cold — poke the gateway once
+        try:
+            subprocess.run([PING, "-c", "1", "-W", "1", gw],
+                           capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        neigh = _ip_neigh()
+        gw_macs = sorted({m for ip, m, st in neigh if ip == gw})
+
+    added = 0
+    # 1) gateway MAC vs stored baseline
+    base = db.get_state("gw_mac_baseline") or ""
+    cur = gw_macs[0] if gw_macs else None
+    if not cur:
+        db.add_finding(None, "info", "MITM", "MAC шлюза не определён",
+                       f"Не удалось прочитать MAC шлюза {gw} из ARP-таблицы.",
+                       "Убедитесь, что прибор в той же сети, что и шлюз.")
+        added += 1
+    elif len(gw_macs) > 1:
+        db.add_finding(
+            None, "high", "MITM", "У шлюза несколько MAC-адресов",
+            f"Шлюз {gw} отвечает с разных MAC: {', '.join(gw_macs)}. Это сильный "
+            "признак ARP-спуфинга — кто-то выдаёт себя за ваш роутер, чтобы "
+            "перехватывать трафик.",
+            "Отключите подозрительные устройства; на роутере/ПК включите "
+            "статические ARP-записи для шлюза; смените пароль Wi-Fi.")
+        added += 1
+    elif not base:
+        db.set_state("gw_mac_baseline", cur)
+        db.add_finding(
+            None, "info", "MITM", "Эталон MAC шлюза сохранён",
+            f"Запомнил MAC шлюза {gw}: {cur}. При следующих проверках прибор "
+            "сравнит текущий MAC с этим эталоном и предупредит о подмене.",
+            "Действий не требуется.")
+        added += 1
+    elif cur != base:
+        db.add_finding(
+            None, "high", "MITM", "MAC шлюза изменился — возможен ARP-спуфинг",
+            f"MAC шлюза {gw} сейчас {cur}, а в эталоне был {base}. Смена MAC "
+            "шлюза — типичный признак атаки «человек посередине».",
+            "Если вы меняли роутер — нажмите «Очистить историю» в этом модуле и "
+            "запустите проверку снова (эталон перезапишется). Иначе найдите "
+            "постороннее устройство и отключите его.")
+        added += 1
+    else:
+        db.add_finding(
+            None, "info", "MITM", "MAC шлюза не менялся",
+            f"MAC шлюза {gw} ({cur}) совпадает с эталоном — подмены не видно.",
+            "Действий не требуется.")
+        added += 1
+
+    # 2) one MAC answering for several IPs — ARP poisoning signature
+    mac_ips: dict[str, set] = {}
+    for ip, m, st in neigh:
+        mac_ips.setdefault(m, set()).add(ip)
+    for m, ips in mac_ips.items():
+        if len(ips) >= 2:
+            sev = "high" if gw in ips else "medium"
+            db.add_finding(
+                None, sev, "MITM", "Один MAC выдаёт себя за несколько адресов",
+                f"MAC {m} отвечает сразу за адреса: {', '.join(sorted(ips))}"
+                + (" (включая шлюз)" if gw in ips else "")
+                + ". Так ведёт себя ARP-спуфер, перенаправляющий чужой трафик "
+                "через себя.",
+                "Найдите устройство с этим MAC и отключите его; включите защиту "
+                "от ARP-спуфинга на роутере, если она есть.")
+            added += 1
+    return added
+
+
+def _mitm_dhcp(jid: str) -> int:
+    gw = netinfo.guess_gateway()
+    xid = secrets.token_bytes(4)
+    mac = bytes([0x02]) + secrets.token_bytes(5)  # locally-administered random
+    pkt = bytearray()
+    pkt += b"\x01\x01\x06\x00"            # op=BOOTREQUEST, htype=eth, hlen=6
+    pkt += xid
+    pkt += b"\x00\x00\x80\x00"            # secs=0, flags=broadcast
+    pkt += b"\x00" * 16                   # ciaddr/yiaddr/siaddr/giaddr
+    pkt += mac + b"\x00" * 10             # chaddr (16)
+    pkt += b"\x00" * 192                  # sname(64)+file(128)
+    pkt += b"\x63\x82\x53\x63"            # magic cookie
+    pkt += b"\x35\x01\x01"                # opt53 = DHCPDISCOVER
+    pkt += b"\x37\x03\x01\x03\x06"        # opt55 = subnet, router, DNS
+    pkt += b"\xff"                        # end
+
+    s = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.bind(("", 68))
+        s.sendto(bytes(pkt), ("255.255.255.255", 67))
+        s.settimeout(1.5)
+        servers: dict[str, int] = {}
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                data, _ = s.recvfrom(2048)
+            except socket.timeout:
+                break
+            except OSError:
+                break
+            sid = _dhcp_offer_server(data, xid)
+            if sid:
+                servers[sid] = servers.get(sid, 0) + 1
+    except PermissionError:
+        db.add_finding(None, "info", "MITM", "Проверка DHCP недоступна",
+                       "Нет прав для проверки DHCP (нужен запуск от root).",
+                       "Служба должна работать от root — проверьте установку.")
+        return 1
+    except OSError:
+        db.add_finding(
+            None, "info", "MITM", "Проверку DHCP выполнить не удалось",
+            "Порт 68 занят системным DHCP-клиентом или недоступен, поэтому "
+            "опросить сеть на лишние DHCP-серверы сейчас нельзя.",
+            "Повторите проверку позже; если прибор с постоянным IP — это ожидаемо.")
+        return 1
+    finally:
+        if s:
+            s.close()
+
+    # The system DHCP client usually holds port 68 and swallows the broadcast
+    # replies, so also read which server actually leased THIS device its address
+    # (reliable, passive). If a rogue beat the real server, our own lease shows it.
+    lease = _dhcp_lease_server()
+    all_servers = set(servers)
+    if lease:
+        all_servers.add(lease)
+
+    if not all_servers:
+        db.add_finding(
+            None, "info", "MITM", "DHCP-сервер определить не удалось",
+            "Ни активный опрос, ни текущая аренда адреса не дали DHCP-сервера "
+            "(возможно, у прибора статический IP или запрос отфильтрован).",
+            "Если устройства получают адреса автоматически — повторите проверку.")
+        return 1
+    rogue = sorted(x for x in all_servers if x != gw)
+    if rogue:
+        via = f" (ваш адрес выдал {lease})" if lease and lease != gw else ""
+        db.add_finding(
+            None, "high", "MITM", "Обнаружен посторонний DHCP-сервер",
+            f"Адреса в сети раздаёт не только шлюз {gw}, но и: {', '.join(rogue)}"
+            f"{via}. Чужой DHCP-сервер может подсунуть устройствам свой шлюз и "
+            "DNS и завернуть весь трафик через себя (MITM).",
+            "Найдите и отключите постороннее устройство; на управляемом "
+            "коммутаторе включите DHCP-snooping; смените пароль Wi-Fi.")
+        return 1
+    how = "опрос сети и текущая аренда" if servers else "текущая аренда адреса"
+    db.add_finding(
+        None, "info", "MITM", "Посторонних DHCP-серверов не найдено",
+        f"Адреса раздаёт только ваш шлюз {gw} ({how}) — лишних DHCP-серверов "
+        "не видно.",
+        "Действий не требуется.")
+    return 1
+
+
+def _dhcp_lease_server() -> str | None:
+    """The DHCP server that leased THIS device its address, via NetworkManager."""
+    if not NMCLI:
+        return None
+    try:
+        act = subprocess.run([NMCLI, "-t", "-f", "NAME", "connection", "show",
+                              "--active"], capture_output=True, text=True,
+                             timeout=10).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for name in (l.strip() for l in act.splitlines() if l.strip()):
+        try:
+            out = subprocess.run([NMCLI, "-t", "-f", "DHCP4.OPTION",
+                                  "connection", "show", name],
+                                 capture_output=True, text=True,
+                                 timeout=10).stdout or ""
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for ln in out.splitlines():
+            if "dhcp_server_identifier" in ln:
+                val = ln.split("=")[-1].strip()
+                if val:
+                    return val
+    return None
+
+
+def _dhcp_offer_server(data: bytes, xid: bytes) -> str | None:
+    if len(data) < 240 or data[0] != 2 or data[4:8] != xid:
+        return None
+    if data[236:240] != b"\x63\x82\x53\x63":
+        return None
+    opts = data[240:]
+    i = 0
+    msgtype = sid = None
+    while i < len(opts):
+        t = opts[i]
+        if t == 255:
+            break
+        if t == 0:
+            i += 1
+            continue
+        if i + 1 >= len(opts):
+            break
+        ln = opts[i + 1]
+        v = opts[i + 2:i + 2 + ln]
+        if t == 53 and ln >= 1:
+            msgtype = v[0]
+        elif t == 54 and ln == 4:
+            sid = ".".join(str(b) for b in v)
+        i += 2 + ln
+    if msgtype != 2:            # only DHCPOFFER
+        return None
+    if sid:
+        return sid
+    si = ".".join(str(b) for b in data[20:24])  # fall back to siaddr
+    return si if si != "0.0.0.0" else None
+
+
+def _dns_servers() -> list[str]:
+    res = []
+    try:
+        with open("/etc/resolv.conf", encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                ln = ln.strip()
+                if ln.startswith("nameserver"):
+                    parts = ln.split()
+                    if len(parts) >= 2:
+                        res.append(parts[1])
+    except OSError:
+        pass
+    seen, out = set(), []
+    for s in res:
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def _mitm_dns(jid: str) -> int:
+    gw = netinfo.guess_gateway()
+    servers = _dns_servers()
+    added = 0
+
+    # 1) resolver inventory — any LAN resolver that isn't the gateway is odd
+    for srv in servers:
+        if _is_private(srv) and srv != gw and not srv.startswith("127."):
+            db.add_finding(
+                None, "medium", "MITM", "DNS-сервер — не ваш шлюз",
+                f"Прибор получает DNS-сервер {srv} внутри локальной сети, и это "
+                f"не шлюз {gw}. Посторонний DNS может незаметно подменять адреса "
+                "сайтов.",
+                "Проверьте, кто раздаёт этот DNS; верните DNS на роутер или "
+                "доверенный публичный сервис.")
+            added += 1
+
+    # 2) hijack test — a public domain must never resolve to a LAN/loopback IP
+    bad = []
+    for dom in ("example.com", "cloudflare.com", "wikipedia.org"):
+        _check_cancel()
+        try:
+            infos = socket.getaddrinfo(dom, None, socket.AF_INET)
+        except (socket.gaierror, OSError):
+            continue
+        for ai in infos:
+            ip = ai[4][0]
+            if _is_private(ip) or ip == "0.0.0.0":
+                bad.append(f"{dom} → {ip}")
+                break
+    if bad:
+        db.add_finding(
+            None, "high", "MITM", "Похоже на подмену DNS",
+            "Публичные домены указывают на локальные адреса: " + "; ".join(bad)
+            + ". Так выглядит перехват DNS — трафик к сайтам заворачивается на "
+            "устройство в вашей сети.",
+            "Проверьте настройки DNS на роутере и устройствах; смените пароли "
+            "роутера и Wi-Fi; при необходимости сбросьте роутер к заводским.")
+        added += 1
+    elif not added:
+        shown = ", ".join(servers) if servers else "неизвестны"
+        db.add_finding(
+            None, "info", "MITM", "DNS в порядке",
+            f"Используемые DNS-серверы: {shown}. Публичные домены разрешаются в "
+            "нормальные внешние адреса — подмены DNS не видно.",
+            "Действий не требуется.")
+        added += 1
+    return added
 
 
 # ---- nmap helpers ----------------------------------------------------------

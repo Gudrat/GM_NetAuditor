@@ -142,6 +142,10 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
             cat = (data.get("category") or "").strip() or None
             db.clear_findings(cat)
+            # clearing MITM history re-arms the gateway-MAC baseline (e.g. after
+            # the user legitimately replaced their router)
+            if cat in (None, "MITM"):
+                db.set_state("gw_mac_baseline", "")
             self._send_json({"ok": True})
             return
         if path == "/api/wifi/connect":
