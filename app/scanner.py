@@ -377,6 +377,11 @@ def _vuln_scan(jid: str, target: str | None) -> int:
         xml = _nmap(["-sV", "-T4", "--script", _VULN_SCRIPTS,
                      "-p", ",".join(sorted(set(ports), key=int)), "-oX", "-", ip])
         found += _parse_vuln(xml)
+        # TLS certificate hygiene on HTTPS ports (expiry / self-signed), via openssl
+        for sp in db.list_services(ip):
+            if sp["port"] in (443, 8443) or (sp.get("name") or "") in ("https", "ssl"):
+                _check_cancel()
+                found += _tls_cert_findings(ip, sp["port"])
     return found
 
 
@@ -1306,6 +1311,13 @@ def _router_check(jid: str, target: str | None = None) -> int:
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", gw])
         found += _parse_router_nse(gw, xml)
 
+    _check_cancel()
+    _set(jid, step="Проверка SNMP…", progress=78)
+    found += _snmp_check(gw)
+    _check_cancel()
+    _set(jid, step="Аудит проброса портов (UPnP)…", progress=88)
+    found += _upnp_check(gw)
+
     if not found:
         db.add_finding(gw, "info", "Роутер", "Явных проблем на роутере не найдено",
                        f"Базовые проверки роутера {gw} пройдены.",
@@ -1346,6 +1358,261 @@ def _parse_router_nse(gw: str, xml_text: str) -> int:
                                        f"{title} — порт {portid}", detail, rec)
                         added += 1
     return added
+
+
+# ---- extra targeted checks: SNMP community, TLS certs, UPnP port maps -------
+
+def _ber(tag: int, content: bytes) -> bytes:
+    return bytes([tag, len(content)]) + content  # short-form length (all < 128)
+
+
+def _snmp_open(ip: str, community: str, timeout: float = 2.0) -> bool:
+    """True if the host answers an SNMPv1 GET with this community string."""
+    oid = bytes([0x2b, 6, 1, 2, 1, 1, 1, 0])          # 1.3.6.1.2.1.1.1.0 sysDescr
+    varbind = _ber(0x30, _ber(0x06, oid) + _ber(0x05, b""))
+    pdu = _ber(0xA0, _ber(0x02, b"\x01") + _ber(0x02, b"\x00")
+               + _ber(0x02, b"\x00") + _ber(0x30, varbind))
+    msg = _ber(0x30, _ber(0x02, b"\x00") + _ber(0x04, community.encode())
+               + pdu)
+    s = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(timeout)
+        s.sendto(msg, (ip, 161))
+        data, _ = s.recvfrom(2048)
+        return bool(data) and data[:1] == b"\x30"       # got an SNMP response
+    except (OSError, socket.timeout):
+        return False
+    finally:
+        if s:
+            s.close()
+
+
+def _snmp_check(gw: str) -> int:
+    """Flag default SNMP community strings on the gateway (read-only probe)."""
+    weak = [c for c in ("public", "private") if _snmp_open(gw, c)]
+    if not weak:
+        return 0
+    rw = " (включая 'private' — возможна и запись настроек!)" if "private" in weak else ""
+    db.add_finding(
+        gw, "high", "Роутер", "Открыт SNMP со стандартным паролем",
+        f"Роутер {gw} отвечает по SNMP на заводские строки доступа: "
+        f"{', '.join(weak)}{rw}. Через SNMP можно вычитать (а иногда и менять) "
+        "настройки устройства по сети.",
+        "Отключите SNMP, если он не нужен; иначе смените community-строки на "
+        "сложные и ограничьте доступ к порту 161/UDP.")
+    return 1
+
+
+def _tls_cert_findings(ip: str, port: int) -> int:
+    """Check an HTTPS service's certificate: expiry and self-signed, via openssl."""
+    if not OPENSSL:
+        return 0
+    try:
+        p = subprocess.run(
+            [OPENSSL, "s_client", "-connect", f"{ip}:{port}", "-servername", ip],
+            input="", capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    out = p.stdout or ""
+    beg, end = "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"
+    if beg not in out or end not in out:
+        return 0
+    pem = out[out.index(beg):out.index(end) + len(end)] + "\n"
+    try:
+        x = subprocess.run(
+            [OPENSSL, "x509", "-noout", "-enddate", "-issuer", "-subject"],
+            input=pem, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    info = x.stdout or ""
+    not_after = issuer = subject = ""
+    for ln in info.splitlines():
+        if ln.startswith("notAfter="):
+            not_after = ln.split("=", 1)[1].strip()
+        elif ln.startswith("issuer="):
+            issuer = ln.split("=", 1)[1].strip()
+        elif ln.startswith("subject="):
+            subject = ln.split("=", 1)[1].strip()
+
+    added = 0
+    days = _cert_days_left(not_after)
+    if days is not None:
+        if days < 0:
+            db.add_finding(
+                ip, "medium", "Уязвимость", f"Просроченный TLS-сертификат — порт {port}",
+                f"Сертификат HTTPS на {ip}:{port} истёк ({not_after}). Браузеры "
+                "будут ругаться, а устаревший сертификат проще подделать.",
+                "Обновите/перевыпустите сертификат устройства.")
+            added += 1
+        elif days < 30:
+            db.add_finding(
+                ip, "low", "Уязвимость", f"TLS-сертификат скоро истечёт — порт {port}",
+                f"Сертификат HTTPS на {ip}:{port} истекает через {days} дн. "
+                f"({not_after}).",
+                "Перевыпустите сертификат заранее.")
+            added += 1
+    if issuer and subject and issuer == subject:
+        db.add_finding(
+            ip, "low", "Уязвимость", f"Самоподписанный TLS-сертификат — порт {port}",
+            f"HTTPS на {ip}:{port} использует самоподписанный сертификат "
+            "(издатель совпадает с владельцем). Для домашних роутеров/NAS это "
+            "обычное дело, но соединение невозможно проверить на подлинность.",
+            "По возможности установите доверенный сертификат; на своих "
+            "устройствах принимайте такой сертификат осознанно.")
+        added += 1
+    return added
+
+
+def _cert_days_left(not_after: str) -> int | None:
+    if not not_after:
+        return None
+    s = not_after.replace(" GMT", "").strip()
+    for fmt in ("%b %d %H:%M:%S %Y", "%b  %d %H:%M:%S %Y"):
+        try:
+            exp = time.strptime(s, fmt)
+            return int((time.mktime(exp) - time.time()) // 86400)
+        except ValueError:
+            continue
+    return None
+
+
+def _between(s: str, a: str, b: str) -> str:
+    i = s.find(a)
+    if i < 0:
+        return ""
+    i += len(a)
+    j = s.find(b, i)
+    return s[i:j] if j >= 0 else ""
+
+
+def _xml_val(text: str, tag: str) -> str:
+    return _between(text, f"<{tag}>", f"</{tag}>").strip()
+
+
+def _ssdp_igd(gw: str) -> str | None:
+    """Discover the router's UPnP IGD; return its description URL (LOCATION)."""
+    msg = ("M-SEARCH * HTTP/1.1\r\nHOST:239.255.255.250:1900\r\n"
+           "MAN:\"ssdp:discover\"\r\nMX:2\r\n"
+           "ST:urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n")
+    s = None
+    found = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.settimeout(3.0)
+        s.sendto(msg.encode(), ("239.255.255.250", 1900))
+        deadline = time.time() + 3.5
+        while time.time() < deadline:
+            try:
+                data, addr = s.recvfrom(2048)
+            except socket.timeout:
+                break
+            for ln in data.decode("latin-1").splitlines():
+                if ln.lower().startswith("location:"):
+                    url = ln.split(":", 1)[1].strip()
+                    found.append((addr[0], url))
+    except OSError:
+        return None
+    finally:
+        if s:
+            s.close()
+    for host, url in found:               # prefer the gateway's own IGD
+        if host == gw:
+            return url
+    return found[0][1] if found else None
+
+
+def _upnp_wan_service(loc: str):
+    """From the IGD description, return (serviceType, absolute controlURL)."""
+    try:
+        with urllib.request.urlopen(loc, timeout=6) as r:
+            xml = r.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        return None, None
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return None, None
+    for svc in root.iter():
+        if svc.tag.split("}")[-1] != "service":
+            continue
+        st = ctrl = ""
+        for ch in svc:
+            name = ch.tag.split("}")[-1]
+            if name == "serviceType":
+                st = (ch.text or "").strip()
+            elif name == "controlURL":
+                ctrl = (ch.text or "").strip()
+        if "WANIPConnection" in st or "WANPPPConnection" in st:
+            return st, urllib.parse.urljoin(loc, ctrl)
+    return None, None
+
+
+def _upnp_get_mapping(svc_type: str, ctrl: str, index: int):
+    """Fetch one UPnP port-mapping by index, or None past the end / on error."""
+    body = (
+        '<?xml version="1.0"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+        f'<u:GetGenericPortMappingEntry xmlns:u="{svc_type}">'
+        f'<NewPortMappingIndex>{index}</NewPortMappingIndex>'
+        '</u:GetGenericPortMappingEntry></s:Body></s:Envelope>')
+    req = urllib.request.Request(
+        ctrl, data=body.encode("utf-8"), method="POST",
+        headers={"Content-Type": 'text/xml; charset="utf-8"',
+                 "SOAPAction": f'"{svc_type}#GetGenericPortMappingEntry"'})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            text = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError:
+        return None          # SpecifiedArrayIndexInvalid → past the last entry
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    return {
+        "ext": _xml_val(text, "NewExternalPort"),
+        "proto": _xml_val(text, "NewProtocol"),
+        "client": _xml_val(text, "NewInternalClient"),
+        "iport": _xml_val(text, "NewInternalPort"),
+        "desc": _xml_val(text, "NewPortMappingDescription"),
+    }
+
+
+def _upnp_check(gw: str) -> int:
+    """List ports the router forwards to the internet via UPnP — real WAN exposure."""
+    loc = _ssdp_igd(gw)
+    if not loc:
+        return 0
+    svc_type, ctrl = _upnp_wan_service(loc)
+    if not ctrl:
+        return 0
+    maps = []
+    for i in range(0, 60):
+        entry = _upnp_get_mapping(svc_type, ctrl, i)
+        if entry is None:
+            break
+        if entry.get("ext"):
+            maps.append(entry)
+    if not maps:
+        db.add_finding(
+            gw, "low", "Роутер", "UPnP включён (проброшенных портов нет)",
+            f"Роутер {gw} разрешает устройствам открывать порты наружу через "
+            "UPnP, но сейчас проброшенных портов нет. UPnP опасен тем, что любая "
+            "программа может молча открыть порт в интернет.",
+            "Отключите UPnP на роутере, если он не нужен.")
+        return 1
+    lines = []
+    for m in maps[:20]:
+        lines.append(f"{m['proto']} :{m['ext']} → {m['client']}:{m['iport']}"
+                     + (f" ({m['desc']})" if m['desc'] else ""))
+    db.add_finding(
+        gw, "high", "Роутер", f"Порты открыты наружу через UPnP: {len(maps)}",
+        f"Роутер {gw} пробрасывает из интернета внутрь сети: " + "; ".join(lines)
+        + ". Каждый такой порт — вход в вашу сеть снаружи, часто открытый "
+        "устройством автоматически без вашего ведома.",
+        "Проверьте каждый проброс: ненужные удалите на роутере; если не "
+        "пользуетесь пробросом портов — отключите UPnP полностью.")
+    return 1
 
 
 # ---- risk review (rules over discovered services) --------------------------
