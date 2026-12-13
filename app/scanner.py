@@ -51,17 +51,24 @@ class _Cancelled(Exception):
     """Raised inside a scan thread when the user requested a stop."""
 
 
-def start_job(jtype: str, target: str | None = None) -> str:
-    jid = uuid.uuid4().hex[:8]
-    job = {
-        "id": jid, "type": jtype, "target": target, "status": "running",
-        "progress": 0, "step": "Запуск…", "started": time.time(),
-        "finished": None, "summary": "", "nmap": bool(NMAP), "cancel": False,
-    }
+def start_job(jtype: str, target: str | None = None) -> tuple[str, bool]:
+    """Start a scan. Returns (job_id, started). If a scan is already running,
+    does NOT start a second one (would swap a 512 MB Pi to death) — returns the
+    running job's id with started=False so the caller can say "уже идёт". The
+    check-and-insert is atomic under the lock to avoid a race between clients."""
     with _JLOCK:
-        _JOBS[jid] = job
+        running = next((j for j in _JOBS.values()
+                        if j.get("status") == "running"), None)
+        if running:
+            return running["id"], False
+        jid = uuid.uuid4().hex[:8]
+        _JOBS[jid] = {
+            "id": jid, "type": jtype, "target": target, "status": "running",
+            "progress": 0, "step": "Запуск…", "started": time.time(),
+            "finished": None, "summary": "", "nmap": bool(NMAP), "cancel": False,
+        }
     threading.Thread(target=_run_job, args=(jid,), daemon=True).start()
-    return jid
+    return jid, True
 
 
 def get_job(jid: str) -> dict | None:
@@ -379,7 +386,11 @@ def _vuln_scan(jid: str, target: str | None) -> int:
             continue
         _set(jid, step=f"Проверка уязвимостей: {ip}",
              progress=40 + int(55 * i / total))
-        xml = _nmap(["-sV", "-T4", "--script", _VULN_SCRIPTS,
+        # NSE scripts can be slow; cap each host so one stuck host can't tie up
+        # the whole vuln scan for minutes (180s — NSE needs more than the 90s
+        # used for plain port scans).
+        xml = _nmap(["-sV", "-T4", "--max-retries", "1", "--host-timeout", "180s",
+                     "--script", _VULN_SCRIPTS,
                      "-p", ",".join(sorted(set(ports), key=int)), "-oX", "-", ip])
         found += _parse_vuln(xml)
         # TLS certificate hygiene on HTTPS ports (expiry / self-signed), via openssl

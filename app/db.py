@@ -85,6 +85,10 @@ def init_db(path: str) -> None:
     if parent:
         os.makedirs(parent, exist_ok=True)
     with _connect() as c:
+        # WAL lets HTTP reads and scan-thread writes proceed concurrently with
+        # far fewer brief "database is locked" stalls; NORMAL is safe under WAL.
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA synchronous=NORMAL")
         c.executescript(_SCHEMA)
         _migrate(c)
         c.commit()

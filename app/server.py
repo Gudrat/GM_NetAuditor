@@ -100,8 +100,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
             jtype = data.get("type", "full")
             target = data.get("target") or None
-            jid = scanner.start_job(jtype, target)
-            self._send_json({"job_id": jid})
+            jid, started = scanner.start_job(jtype, target)
+            self._send_json({"job_id": jid, "busy": not started})
             return
         if path.startswith("/api/jobs/") and path.endswith("/stop"):
             jid = path[len("/api/jobs/"):-len("/stop")]

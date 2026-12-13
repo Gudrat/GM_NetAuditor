@@ -53,7 +53,7 @@ def _tick() -> None:
 
     db.set_state("last_sched_run", str(now))
     jtype = s.get("sched_type") or "changes"
-    jid = scanner.start_job(jtype)
+    jid, _ = scanner.start_job(jtype)
 
     for _ in range(_WAIT_TICKS):
         job = scanner.get_job(jid)

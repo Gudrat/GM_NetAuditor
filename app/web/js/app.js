@@ -967,11 +967,12 @@ async function startScan(type, after) {
   state.afterType = type;
   state.scanning = true; setStatus(); show("dashboard");
   try {
-    const { job_id } = await api("/api/scan", {
+    const { job_id, busy } = await api("/api/scan", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type }),
     });
     state.currentJob = job_id;
+    if (busy) { toast("Уже идёт сканирование — показываю его"); state.afterRoute = null; state.afterType = null; }
     // The shared heartbeat (syncActive) now drives progress, streams results
     // in, and finishes/routes when the job ends — so other clients follow too.
   } catch {
