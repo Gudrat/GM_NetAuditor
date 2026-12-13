@@ -156,14 +156,14 @@ async function syncActive() {
         if (isScanTab() && !isInteracting()) liveRerender();
       } else if (_tickN % 2 === 0) {   // stream results in (~every 2s)
         const changed = await refreshScanData();
-        if (changed && isScanTab() && !isInteracting()) liveRerender();
+        if (changed && isScanTab() && !isInteracting()) liveUpdate();
       }
       updateProgress(job);
     } else if (state.scanning) {        // scan finished
       await finishScan();
     } else if (_tickN % 4 === 0) {      // idle: catch out-of-band changes
       const changed = await refreshScanData();
-      if (changed && isScanTab() && !isInteracting()) liveRerender();
+      if (changed && isScanTab() && !isInteracting()) liveUpdate();
     }
   } catch { /* keep last known state */ }
   finally { _syncBusy = false; }
@@ -243,6 +243,45 @@ function liveRerender() {
   renderView();
   const nv = $("#view");
   if (nv) nv.scrollTop = top;
+}
+
+// Prefer an in-place patch over a full rebuild when possible, to avoid the 2s
+// flicker / re-wiring on the dashboard (the screen shown during scans).
+function liveUpdate() {
+  if (state.tab === "dashboard" && patchDashboard()) return;
+  liveRerender();
+}
+
+// Update the dashboard's score card and module badges in place. Returns false
+// (→ caller does a full rerender) if a badge needs to appear/disappear or the
+// card isn't there, since those change the DOM structure.
+function patchDashboard() {
+  const card = document.querySelector(".scorecard");
+  if (!card) return false;
+  const sc = state.score;
+  if (sc) {
+    const col = scoreColor(sc.score);
+    const num = card.querySelector(".sc-num");
+    if (num && num.firstChild) { num.firstChild.nodeValue = sc.score; num.style.color = col; }
+    const grade = card.querySelector(".sc-grade");
+    if (grade && grade.lastChild) { grade.lastChild.nodeValue = sc.grade; grade.style.color = col; }
+    const chips = card.querySelectorAll(".sc-chip");
+    const c = sc.counts || {};
+    const vals = [["Критич.", c.high], ["Важно", c.medium], ["Низк.", c.low], ["Инфо", c.info]];
+    if (chips.length === vals.length) chips.forEach((ch, i) => { ch.textContent = `${vals[i][0]} ${vals[i][1] || 0}`; });
+  }
+  let ok = true;
+  document.querySelectorAll(".row").forEach((row) => {
+    const hit = row.querySelector(".row-hit");
+    const m = hit && MODULES.find((x) => x.key === hit.dataset.mod);
+    if (!m) return;
+    const n = m.go ? (m.key === "devices" ? state.hosts.length : state.services.length)
+                   : (m.cat ? state.findings.filter((f) => f.category === m.cat).length : 0);
+    const badge = row.querySelector(".row-badge");
+    if (n && badge) badge.textContent = n;
+    else if ((n && !badge) || (!n && badge)) ok = false;  // structure changed → full rerender
+  });
+  return ok;
 }
 
 const LIVE_TABS = ["dashboard", "devices", "ports", "findings", "module"];

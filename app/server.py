@@ -222,9 +222,30 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
 
+import threading
+
+_MAX_WORKERS = 24   # cap concurrent request threads so a burst can't exhaust the
+                    # 512 MB Pi; extra connections queue briefly instead
+
+
+class _BoundedServer(ThreadingHTTPServer):
+    daemon_threads = True            # don't let request threads block shutdown
+    _sem = threading.BoundedSemaphore(_MAX_WORKERS)
+
+    def process_request(self, request, client_address):
+        self._sem.acquire()          # backpressure in the accept loop
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._sem.release()
+
+
 def serve(host="0.0.0.0", port=8080):
     scheduler.start()  # periodic scans + notifications (opt-in via settings)
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd = _BoundedServer((host, port), Handler)
     ip = netinfo.get_lan_ip()
     print(f"NetAuditor v{__version__}  —  nmap: {'yes' if scanner.NMAP else 'MOCK'}")
     print(f"  on device:  http://localhost:{port}")

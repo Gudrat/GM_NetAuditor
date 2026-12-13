@@ -2536,6 +2536,24 @@ def _dns_servers() -> list[str]:
     return out
 
 
+def _resolve_a(dom: str, timeout: float = 4.0):
+    """getaddrinfo with a hard time cap. getaddrinfo ignores socket timeouts, so
+    run it in a daemon thread and give up if a dead/hijacked resolver stalls —
+    the scan thread never blocks for the full system resolver timeout."""
+    box = {}
+
+    def work():
+        try:
+            box["v"] = socket.getaddrinfo(dom, None, socket.AF_INET)
+        except (socket.gaierror, OSError):
+            box["v"] = []
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    return box.get("v")   # None if it timed out (thread still running)
+
+
 def _mitm_dns(jid: str) -> int:
     gw = netinfo.guess_gateway()
     servers = _dns_servers()
@@ -2557,9 +2575,8 @@ def _mitm_dns(jid: str) -> int:
     bad = []
     for dom in ("example.com", "cloudflare.com", "wikipedia.org"):
         _check_cancel()
-        try:
-            infos = socket.getaddrinfo(dom, None, socket.AF_INET)
-        except (socket.gaierror, OSError):
+        infos = _resolve_a(dom, timeout=4.0)  # bounded: dead DNS can't hang us
+        if not infos:
             continue
         for ai in infos:
             ip = ai[4][0]
