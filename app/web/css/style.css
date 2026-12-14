@@ -76,6 +76,17 @@ main {
 .hero .ic { width: 30px; height: 30px; display: inline-flex; }
 .hero .sub { display: block; font-size: 13px; font-weight: 500; opacity: .85; margin-top: 2px; }
 
+/* scan button where ONLY the icon is the tap target (avoid accidental scans) */
+.hero-iconclick { cursor: default; }
+.hero-iconclick:active { transform: none; }
+.scan-hit { cursor: pointer; padding: 7px; box-sizing: content-box;
+  border-radius: 999px; background: rgba(255,255,255,.18);
+  transition: background .15s ease, transform .08s ease; }
+.scan-hit:active { transform: scale(.9); background: rgba(255,255,255,.3); }
+.hero.is-disabled { filter: grayscale(.4) brightness(.8); }
+.hero.is-disabled .scan-hit { cursor: default; background: rgba(255,255,255,.08); }
+.hero.is-disabled .scan-hit:active { transform: none; }
+
 /* module action row: [Пересканировать][Очистить историю] */
 .mod-actions { display: flex; align-items: stretch; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
 .mod-actions .hero { flex: 1 1 60%; width: auto; }

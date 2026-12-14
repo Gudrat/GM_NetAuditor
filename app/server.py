@@ -199,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(db.list_findings())
         elif path == "/api/active":
             self._send_json({"job": scanner.active_job()})
+        elif path == "/api/usb":
+            self._send_json(_usb_storage())
         elif path == "/api/score":
             self._send_json({**db.security_score(),
                              "history": db.score_history()})
@@ -223,6 +225,44 @@ class Handler(BaseHTTPRequestHandler):
 
 
 import threading
+
+
+def _usb_storage():
+    """Detect a removable USB mass-storage device, and its mount point if any.
+    Reads sysfs so it works without udisks/auto-mount: a plugged stick shows up
+    as /sys/block/sd* with removable=1 and a non-zero size."""
+    info = {"present": False, "name": "", "mount": ""}
+    base = "/sys/block"
+    try:
+        devs = sorted(os.listdir(base))
+    except OSError:
+        return info
+    for dev in devs:
+        if not dev.startswith("sd"):
+            continue
+        try:
+            with open(os.path.join(base, dev, "removable")) as f:
+                if f.read().strip() != "1":
+                    continue
+            with open(os.path.join(base, dev, "size")) as f:
+                if int((f.read().strip() or "0")) <= 0:
+                    continue
+        except (OSError, ValueError):
+            continue
+        info["present"] = True
+        info["name"] = dev
+        try:
+            with open("/proc/mounts") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[0].startswith("/dev/" + dev):
+                        info["mount"] = bytes(parts[1], "utf-8").decode("unicode_escape")
+                        break
+        except OSError:
+            pass
+        break
+    return info
+
 
 _MAX_WORKERS = 24   # cap concurrent request threads so a burst can't exhaust the
                     # 512 MB Pi; extra connections queue briefly instead

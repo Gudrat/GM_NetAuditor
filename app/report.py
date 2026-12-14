@@ -125,12 +125,16 @@ def build_html() -> str:
     cursor: pointer; border-radius: 10px; padding: 10px 18px; text-decoration: none;
     border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; }}
   .bar a.primary {{ background: #6366f1; border-color: #6366f1; color: #fff; }}
+  .bar button:disabled {{ opacity: .5; cursor: default; }}
+  .usb-hint {{ align-self: center; font-size: 13px; color: #64748b; }}
+  .usb-hint.ok {{ color: #16a34a; }}
   @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }}
     .bar {{ display: none; }} }}
 </style></head><body>
 <div class="bar">
   <a class="primary" href="/index.html">← Назад к прибору</a>
-  <button onclick="window.print()">Печать / Сохранить в PDF</button>
+  <button id="printBtn" onclick="window.print()" disabled>Печать / Сохранить в PDF</button>
+  <span id="usbHint" class="usb-hint">Вставьте USB-флешку, чтобы сохранить отчёт…</span>
 </div>
 <header>
   <div><h1>NetAuditor — отчёт о безопасности сети</h1>
@@ -148,4 +152,23 @@ def build_html() -> str:
 <th>Имя</th></tr></thead><tbody>{hosts_html}</tbody></table>
 <footer>Сформировано NetAuditor v{_esc(__version__)} · {now}.
 Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
+<script>
+(function(){{
+  var b=document.getElementById('printBtn'), h=document.getElementById('usbHint');
+  function upd(){{
+    fetch('/api/usb').then(function(r){{return r.json();}}).then(function(u){{
+      if(u && u.present){{
+        b.disabled=false;
+        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
+        h.className='usb-hint ok';
+      }} else {{
+        b.disabled=true;
+        h.textContent='Вставьте USB-флешку, чтобы сохранить отчёт…';
+        h.className='usb-hint';
+      }}
+    }}).catch(function(){{}});
+  }}
+  upd(); setInterval(upd, 4000);
+}})();
+</script>
 </body></html>"""

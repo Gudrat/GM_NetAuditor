@@ -54,6 +54,7 @@ const TABS = [
   { key: "devices", title: "Устройства", icon: "devices" },
   { key: "findings", title: "Находки", icon: "alert" },
   { key: "settings", title: "Настройки", icon: "gear" },
+  { key: "screen", title: "Экран", icon: "target" },
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
@@ -222,6 +223,7 @@ function renderView() {
   else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
   else if (tab === "settings") v.innerHTML = viewSettings();
+  else if (tab === "screen") v.innerHTML = viewScreen();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
   else if (tab === "logs") v.innerHTML = viewLogs();
@@ -323,10 +325,10 @@ function viewDashboard() {
   }).join("");
   return `<div class="wrap">
     ${scoreCard()}
-    <button class="hero" id="scanBtn" ${state.scanning ? "disabled" : ""}>
-      <span class="ic">${I.radar}</span>
-      <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"}</span></span>
-    </button>
+    <div class="hero hero-iconclick ${state.scanning ? "is-disabled" : ""}" id="scanBtn">
+      <span class="ic scan-hit" id="scanIcon" role="button" tabindex="0" aria-label="Запустить сканирование сети">${I.radar}</span>
+      <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"} · нажмите на иконку</span></span>
+    </div>
     ${prog}
     <div class="modlist">${tiles}</div>
   </div>`;
@@ -468,6 +470,7 @@ function viewSettings() {
         ${opt("notify_min_sev", "info", "Любая")}${opt("notify_min_sev", "low", "Низкая и выше")}${opt("notify_min_sev", "medium", "Средняя и выше")}${opt("notify_min_sev", "high", "Только высокая")}
       </select></div>
       <div class="hint">Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).</div>
+      <button class="btn-sec" id="setTest" style="width:100%;margin-top:12px"><span class="ic">${I.alert}</span>Отправить тест</button>
     </div>
 
     <div class="set-section">
@@ -478,19 +481,24 @@ function viewSettings() {
       <button class="pw-add" id="pwAdd">+ Добавить строку</button>
     </div>
 
-    <div class="set-section">
-      <div class="set-head">${I.target}<span>Экран</span></div>
-      <button class="hero" id="calibBtn" style="background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
-        <span class="ic">${I.target}</span>
-        <span>Калибровка тача<span class="sub">если касание промахивается мимо точки</span></span>
-      </button>
-    </div>
-
     <div class="btn-row">
       <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
-      <button class="hero" id="setTest" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">Отправить тест</button>
     </div>
     <div id="setMsg" class="set-msg"></div>
+  </div>`;
+}
+
+function viewScreen() {
+  return `<div class="wrap">
+    <div class="section-title">${I.target}<span>Экран</span></div>
+    <div class="set-section">
+      <div class="set-head">${I.target}<span>Калибровка тача</span></div>
+      <div class="hint">Запустите, если касание промахивается мимо точки. Калибровка вынесена на отдельную вкладку, чтобы случайно не нажать её при сохранении настроек.</div>
+      <button class="hero" id="calibBtn" style="margin-top:10px;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
+        <span class="ic">${I.target}</span>
+        <span>Калибровка тача<span class="sub">5 точек на экране</span></span>
+      </button>
+    </div>
   </div>`;
 }
 
@@ -838,7 +846,7 @@ function viewAbout() {
       <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
     <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>Журнал анализа<span class="sub">что прибор делал и что обнаружил</span></span></button>
-    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
+    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Экран».</div>
   </div>`;
 }
 
@@ -848,8 +856,12 @@ function emptyBlock(icon, title, sub) {
 
 /* ---------- wiring ---------- */
 function wire() {
-  const btn = $("#scanBtn");
-  if (btn) btn.addEventListener("click", () => startScan("discovery"));
+  const scanIcon = $("#scanIcon");
+  if (scanIcon) {
+    const runScan = () => { if (!state.scanning) startScan("discovery"); };
+    scanIcon.addEventListener("click", runScan);
+    scanIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); runScan(); } });
+  }
   const rep = $("#reportBtn");
   if (rep) rep.addEventListener("click", () => {
     const w = window.open("/api/report", "_blank");
