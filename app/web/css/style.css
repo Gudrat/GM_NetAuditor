@@ -126,6 +126,36 @@ main {
 .spark { width: 100%; height: 42px; display: block; }
 .sc-report { flex: none; width: 100%; padding: 12px; font-size: 15px; }
 
+/* ---- internet speed panel (gauges + bars + trend) ---- */
+.spd-panel {
+  background: var(--surface2); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.spd-bar { display: flex; flex-direction: column; gap: 7px; }
+.spd-bar-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; color: var(--muted); font-weight: 600; }
+.spd-val { font-size: 26px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; }
+.spd-val small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.spd-track { height: 14px; border-radius: 9px; background: var(--surface); overflow: hidden; border: 1px solid var(--line); }
+.spd-fill { height: 100%; width: 0; border-radius: 9px; transition: width .5s ease; }
+.spd-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spd-tiles { display: flex; gap: 10px; }
+.spd-tile {
+  flex: 1 1 0; min-width: 0; text-align: center;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 6px;
+}
+.spd-tile-v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+.spd-tile-v small { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+.spd-tile-l { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.spd-chart-wrap { display: flex; flex-direction: column; gap: 8px; }
+.spd-chart-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); font-weight: 600; }
+.spd-legend { display: flex; gap: 12px; }
+.spd-legend span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.spd-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.spd-hist { width: 100%; height: 92px; display: block; }
+.spd-when { font-size: 12px; color: var(--muted); text-align: right; }
+
 /* progress */
 .progress { margin: 14px 2px 4px; }
 .progress .bar { height: 10px; border-radius: 8px; background: var(--surface2); overflow: hidden; }

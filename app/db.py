@@ -345,6 +345,48 @@ def checkpoint() -> None:
         pass
 
 
+# ---- internet speed results (structured, for the charts on the speed page) --
+# Stored in the state table: speed_last = the most recent measurement,
+# speed_history = a rolling list of the last runs (for the trend chart). Kept
+# small so the 512 MB Pi never grows this unbounded.
+
+_SPEED_HISTORY_MAX = 30
+
+
+def save_speed(result: dict) -> None:
+    """Persist one speed measurement (down/up/ping/jitter/loss/ts) as the last
+    result and append it to the rolling history, then flush to disk."""
+    try:
+        set_state("speed_last", json.dumps(result))
+        raw = get_state("speed_history")
+        hist = json.loads(raw) if raw else []
+        if not isinstance(hist, list):
+            hist = []
+        hist.append(result)
+        hist = hist[-_SPEED_HISTORY_MAX:]
+        set_state("speed_history", json.dumps(hist))
+    except (sqlite3.Error, ValueError, TypeError):
+        return
+    checkpoint()
+
+
+def get_speed() -> dict:
+    """Return {last, history} for the speed page charts."""
+    out = {"last": None, "history": []}
+    try:
+        raw = get_state("speed_last")
+        if raw:
+            out["last"] = json.loads(raw)
+        rawh = get_state("speed_history")
+        if rawh:
+            h = json.loads(rawh)
+            if isinstance(h, list):
+                out["history"] = h
+    except ValueError:
+        pass
+    return out
+
+
 # ---- findings for notifications --------------------------------------------
 
 _SEV_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
