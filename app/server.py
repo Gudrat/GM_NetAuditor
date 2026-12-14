@@ -6,6 +6,7 @@ screen (kiosk) and from any browser on the LAN by http://<device-ip>:<port>.
 
 import json
 import os
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -122,6 +123,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/calib/reset":
             self._send_json(calib.reset())
+            return
+        if path == "/api/report/save":
+            res = _save_report_to_usb()
+            self._send_json(res, 200 if res.get("ok") else 400)
             return
         if path == "/api/reboot":
             # Appliance self-reboot (service runs as root). Fire and forget.
@@ -262,6 +267,56 @@ def _usb_storage():
             pass
         break
     return info
+
+
+def _first_partition(dev):
+    """First partition dir under the block device (sda -> sda1), else the disk."""
+    base = "/sys/block/" + dev
+    try:
+        parts = sorted(p for p in os.listdir(base) if p.startswith(dev))
+        if parts:
+            return parts[0]
+    except OSError:
+        pass
+    return dev
+
+
+def _save_report_to_usb():
+    """Write the current HTML report straight onto the USB stick plugged into
+    the appliance (the on-device print dialog doesn't work on the cog kiosk).
+    If the stick isn't auto-mounted, mount its first partition read-write to a
+    scratch dir, write, sync, then unmount so it's safe to pull. User-initiated
+    (button press), local device only — no network exposure."""
+    info = _usb_storage()
+    if not info["present"]:
+        return {"ok": False, "error": "USB-флешка не обнаружена"}
+    mount = info["mount"]
+    mounted_by_us = False
+    try:
+        if not mount:
+            part = _first_partition(info["name"])
+            mount = "/mnt/netauditor_usb"
+            os.makedirs(mount, exist_ok=True)
+            r = subprocess.run(["mount", "-o", "rw", "/dev/" + part, mount],
+                               capture_output=True, text=True, timeout=25)
+            if r.returncode != 0:
+                return {"ok": False,
+                        "error": "не удалось смонтировать флешку: "
+                                 + (r.stderr or r.stdout or "").strip()[:150]}
+            mounted_by_us = True
+        fname = "netauditor-report-" + time.strftime("%Y%m%d-%H%M%S") + ".html"
+        with open(os.path.join(mount, fname), "w", encoding="utf-8") as f:
+            f.write(report.build_html())
+        os.sync()
+        return {"ok": True, "file": fname, "mount": mount}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:150]}
+    finally:
+        if mounted_by_us:
+            try:
+                subprocess.run(["umount", mount], capture_output=True, timeout=25)
+            except Exception:
+                pass
 
 
 _MAX_WORKERS = 24   # cap concurrent request threads so a burst can't exhaust the

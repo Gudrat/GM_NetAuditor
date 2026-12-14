@@ -128,13 +128,15 @@ def build_html() -> str:
   .bar button:disabled {{ opacity: .5; cursor: default; }}
   .usb-hint {{ align-self: center; font-size: 13px; color: #64748b; }}
   .usb-hint.ok {{ color: #16a34a; }}
+  .usb-hint.err {{ color: #dc2626; }}
   @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }}
     .bar {{ display: none; }} }}
 </style></head><body>
 <div class="bar">
   <a class="primary" href="/index.html">← Назад к прибору</a>
-  <button id="printBtn" onclick="window.print()" disabled>Печать / Сохранить в PDF</button>
-  <span id="usbHint" class="usb-hint">Вставьте USB-флешку, чтобы сохранить отчёт…</span>
+  <button onclick="window.print()">Печать / Сохранить в PDF</button>
+  <button id="usbSaveBtn" disabled>Сохранить на флешку</button>
+  <span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>
 </div>
 <header>
   <div><h1>NetAuditor — отчёт о безопасности сети</h1>
@@ -154,21 +156,30 @@ def build_html() -> str:
 Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
 <script>
 (function(){{
-  var b=document.getElementById('printBtn'), h=document.getElementById('usbHint');
-  function upd(){{
+  var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
+  function poll(){{
     fetch('/api/usb').then(function(r){{return r.json();}}).then(function(u){{
-      if(u && u.present){{
-        b.disabled=false;
+      var present = !!(u && u.present);
+      b.disabled = !present;
+      if(present){{
         h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
         h.className='usb-hint ok';
       }} else {{
-        b.disabled=true;
-        h.textContent='Вставьте USB-флешку, чтобы сохранить отчёт…';
+        h.textContent='USB-флешка не вставлена';
         h.className='usb-hint';
       }}
     }}).catch(function(){{}});
   }}
-  upd(); setInterval(upd, 4000);
+  b.addEventListener('click', function(){{
+    if(b.disabled) return;
+    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
+    fetch('/api/report/save', {{method:'POST'}}).then(function(r){{return r.json();}}).then(function(res){{
+      if(res && res.ok){{ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }}
+      else {{ h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }}
+      setTimeout(poll, 1500);
+    }}).catch(function(){{ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); }});
+  }});
+  poll(); setInterval(poll, 4000);
 }})();
 </script>
 </body></html>"""
