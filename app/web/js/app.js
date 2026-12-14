@@ -54,7 +54,6 @@ const TABS = [
   { key: "devices", title: "Устройства", icon: "devices" },
   { key: "findings", title: "Находки", icon: "alert" },
   { key: "settings", title: "Настройки", icon: "gear" },
-  { key: "screen", title: "Экран", icon: "target" },
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
@@ -223,7 +222,6 @@ function renderView() {
   else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
   else if (tab === "settings") v.innerHTML = viewSettings();
-  else if (tab === "screen") v.innerHTML = viewScreen();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
   else if (tab === "logs") v.innerHTML = viewLogs();
@@ -485,19 +483,14 @@ function viewSettings() {
       <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
     </div>
     <div id="setMsg" class="set-msg"></div>
-  </div>`;
-}
 
-function viewScreen() {
-  return `<div class="wrap">
-    <div class="section-title">${I.target}<span>Экран</span></div>
-    <div class="set-section">
-      <div class="set-head">${I.target}<span>Калибровка тача</span></div>
-      <div class="hint">Запустите, если касание промахивается мимо точки. Калибровка вынесена на отдельную вкладку, чтобы случайно не нажать её при сохранении настроек.</div>
-      <button class="hero" id="calibBtn" style="margin-top:10px;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
-        <span class="ic">${I.target}</span>
-        <span>Калибровка тача<span class="sub">5 точек на экране</span></span>
-      </button>
+    <div class="set-section" style="margin-top:14px">
+      <div class="set-head">${I.target}<span>Калибровка экрана</span></div>
+      <div class="hint">Нужна один раз — если касание промахивается мимо точки. Запуск только по нажатию на иконку, чтобы не задеть случайно при сохранении настроек.</div>
+      <div class="hero hero-iconclick" id="calibBtn" style="margin-top:10px;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
+        <span class="ic scan-hit" id="calibIcon" role="button" tabindex="0" aria-label="Запустить калибровку экрана">${I.target}</span>
+        <span>Калибровка тача<span class="sub">5 точек · нажмите на иконку</span></span>
+      </div>
     </div>
   </div>`;
 }
@@ -846,7 +839,7 @@ function viewAbout() {
       <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
     <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>Журнал анализа<span class="sub">что прибор делал и что обнаружил</span></span></button>
-    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Экран».</div>
+    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
   </div>`;
 }
 
@@ -873,8 +866,11 @@ function wire() {
     if (m.go) { show(m.go); return; }
     openModule(m.key);   // open the module page with last data; scan is inside
   }));
-  const cb = $("#calibBtn");
-  if (cb) cb.addEventListener("click", startCalibration);
+  const calibIcon = $("#calibIcon");
+  if (calibIcon) {
+    calibIcon.addEventListener("click", startCalibration);
+    calibIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startCalibration(); } });
+  }
 
   // settings controls (present only on the settings tab)
   const ch = $("#notifyChannel");
