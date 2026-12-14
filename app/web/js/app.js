@@ -834,12 +834,13 @@ function viewAbout() {
       <div class="addr">http://${esc(i.ip || "—")}:${esc(i.port || "")}</div>
     </div>
     <div class="card" style="flex-direction:column;align-items:stretch">
+	  <div class="info-row"><span>Автор</span><b>Gudrat Mehdiyev</b></div>
       <div class="info-row"><span>Версия</span><b>${esc(i.version || "—")}</b></div>
       <div class="info-row"><span>Движок</span><b>${i.nmap ? "nmap" : "демо (нет nmap)"}</b></div>
       <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
     <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>Журнал анализа<span class="sub">что прибор делал и что обнаружил</span></span></button>
-    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети. Калибровка тача — во вкладке «Настройки».</div>
+    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети.</div>
   </div>`;
 }
 
