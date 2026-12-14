@@ -97,6 +97,34 @@ if [ "${SKIP_TRIM:-0}" != "1" ]; then
     [ -f "$SYS_AU.netauditor.bak" ] || cp "$SYS_AU" "$SYS_AU.netauditor.bak"
     grep -vE 'wf-panel-pi|pcmanfm' "$SYS_AU" > "$SYS_AU.tmp" && mv "$SYS_AU.tmp" "$SYS_AU"
   fi
+
+  # --- quiet the boot log: no camera, no audio on this appliance -------------
+  # Stop the camera + onboard-audio kernel modules loading (they only print
+  # "staging directory" warnings here). The display (vc4-kms-v3d/DRM) and the
+  # touch panel (ads7846) are NOT affected. config.txt knobs alone don't unload
+  # them (the VideoCore stack pulls them in), so blacklist the modules too.
+  echo ">> Disabling camera/audio modules and PipeWire (no camera/speakers)…"
+  CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+  if [ -f "$CFG" ]; then
+    [ -f "$CFG.netauditor.bak" ] || cp -a "$CFG" "$CFG.netauditor.bak"
+    sed -i 's/^camera_auto_detect=1/camera_auto_detect=0/; s/^dtparam=audio=on/dtparam=audio=off/' "$CFG"
+  fi
+  cat > /etc/modprobe.d/netauditor-disable.conf <<'EOF'
+# NetAuditor appliance: no camera, audio unused — keep these out of the kernel.
+# Removes "module is from the staging directory" warnings at boot. The display
+# (vc4-kms-v3d) and touch (ads7846) do not depend on any of these.
+blacklist bcm2835_v4l2
+blacklist bcm2835_isp
+blacklist bcm2835_codec
+blacklist snd_bcm2835
+EOF
+  # Audio userspace: the UI makes no sound (the buzzer is driven over GPIO), so
+  # mask the PipeWire stack — otherwise it just logs RTKit/BlueZ/UPower errors.
+  systemctl --global mask pipewire.service pipewire-pulse.service \
+    wireplumber.service pipewire.socket pipewire-pulse.socket 2>/dev/null || true
+  # netplan config shouldn't be world-readable (quiets a boot-time warning).
+  [ -f /lib/netplan/00-network-manager-all.yaml ] && \
+    chmod 600 /lib/netplan/00-network-manager-all.yaml 2>/dev/null || true
 fi
 
 # --- done -------------------------------------------------------------------
