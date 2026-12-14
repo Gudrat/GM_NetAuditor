@@ -172,6 +172,19 @@ def set_hosts_online(online_ips) -> None:
         c.commit()
 
 
+def clear_devices() -> None:
+    """Wipe the discovered-device inventory and every port/service tied to it.
+    The Devices and Ports pages share the same hosts, so with no devices the
+    old port list is meaningless — both tables are emptied together. A fresh
+    network scan repopulates them. Checkpointed so the clear survives a
+    power-off."""
+    with _LOCK, _connect() as c:
+        c.execute("DELETE FROM services")
+        c.execute("DELETE FROM hosts")
+        c.commit()
+    checkpoint()
+
+
 def set_host_meta(ip, name=None, known=None, note=None, dtype=None) -> None:
     sets, vals = [], []
     if name is not None:

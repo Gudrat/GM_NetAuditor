@@ -102,6 +102,8 @@ main {
 }
 .btn-sec:active { transform: translateY(1px) scale(.995); }
 .btn-sec .ic { width: 22px; height: 22px; display: inline-flex; color: var(--muted); }
+/* standalone "clear list" button at the top of the Devices page */
+.dev-clear { display: inline-flex; flex: 0 0 auto; min-width: 0; margin: 0 0 14px; padding: 12px 18px; }
 
 /* security score card (dashboard) */
 .scorecard {

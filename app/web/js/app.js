@@ -428,7 +428,10 @@ function viewDevices() {
     </div>`;
   }).join("");
   const onCount = hosts.filter((h) => h.online).length;
-  return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${cards}</div>`;
+  const clearBtn = state.scanning
+    ? ""
+    : `<button class="btn-sec dev-clear" id="devClear"><span class="ic">${I.trash}</span><span>Очистить список</span></button>`;
+  return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${clearBtn}${cards}</div>`;
 }
 
 // Ports page: per-device open ports, with a button to run (or re-run) the port
@@ -704,6 +707,17 @@ async function clearModuleHistory(cat) {
   if (state.tab === "module") show("module");
 }
 
+// Clear the whole device inventory AND the ports of those devices — with no
+// devices, the saved port list is meaningless. Repopulated by a network scan.
+async function clearDevices() {
+  try {
+    await api("/api/devices/clear", { method: "POST" });
+    toast("Список очищен");
+  } catch { toast("Не удалось очистить"); }
+  await refreshData();
+  if (state.tab === "devices") show("devices");
+}
+
 // A module page: shows the LAST results of this module and a button to run
 // (or re-run) its scan — tapping a tile never starts a scan by surprise.
 function viewModule(key) {
@@ -945,6 +959,12 @@ function wire() {
   // device edit buttons (present only on the devices tab)
   document.querySelectorAll(".dev-edit").forEach((b) =>
     b.addEventListener("click", () => editDevice(b.dataset.edit)));
+  const dc = $("#devClear"); if (dc) dc.addEventListener("click", () => {
+    if (state.scanning) return;
+    confirmRun("Очистить список",
+      "Удалить все найденные устройства и их открытые порты? Список заполнится заново при следующем сканировании сети.",
+      clearDevices, "Очистить");
+  });
 
   // module page: back + scan/rescan
   const mb = $("#modBack"); if (mb) mb.addEventListener("click", () => show("dashboard"));

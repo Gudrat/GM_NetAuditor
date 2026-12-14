@@ -172,6 +172,10 @@ class Handler(BaseHTTPRequestHandler):
                 db.set_state("gw_mac_baseline", "")
             self._send_json({"ok": True})
             return
+        if path == "/api/devices/clear":
+            db.clear_devices()
+            self._send_json({"ok": True})
+            return
         if path == "/api/wifi/connect":
             data = self._read_json()
             res = wifi.connect(data.get("ssid", ""), data.get("password", ""))
