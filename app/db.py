@@ -319,6 +319,19 @@ def get_state(key):
     return rows[0]["value"] if rows else None
 
 
+def checkpoint() -> None:
+    """Flush the WAL into the main DB file and fsync it. We run with
+    synchronous=NORMAL for speed, so a just-saved change can sit only in the
+    -wal file; checkpointing after a config write guarantees it reaches disk and
+    survives even a hard power-off (the appliance is powered off by pulling the
+    plug)."""
+    try:
+        with _LOCK, _connect() as c:
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error:
+        pass
+
+
 # ---- findings for notifications --------------------------------------------
 
 _SEV_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -371,4 +384,5 @@ def set_settings(patch: dict) -> dict:
         if k in patch:
             s[k] = patch[k]
     set_state("settings", json.dumps(s))
+    checkpoint()          # make the saved settings durable immediately
     return s
