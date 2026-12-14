@@ -12,8 +12,8 @@ from urllib.parse import urlparse
 
 import subprocess
 
-from . import (__version__, calib, db, log, netinfo, notify, report, scanner,
-               scheduler, wifi)
+from . import (__version__, calib, db, hw, log, netinfo, notify, report,
+               scanner, scheduler, wifi)
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -128,6 +128,15 @@ class Handler(BaseHTTPRequestHandler):
             res = _save_report_to_usb()
             self._send_json(res, 200 if res.get("ok") else 400)
             return
+        if path == "/api/beep":
+            data = self._read_json()
+            kind = (data.get("kind") or "click").strip()
+            gate = {"click": "sound_click", "done": "sound_done",
+                    "boot": "sound_boot"}.get(kind)
+            enabled = bool(gate and db.get_settings().get(gate))
+            ok = hw.beep(kind) if enabled else False
+            self._send_json({"ok": ok, "enabled": enabled})
+            return
         if path == "/api/reboot":
             # Appliance self-reboot (service runs as root). Fire and forget.
             try:
@@ -206,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"job": scanner.active_job()})
         elif path == "/api/usb":
             self._send_json(_usb_storage())
+        elif path == "/api/battery":
+            self._send_json(hw.battery())
         elif path == "/api/score":
             self._send_json({**db.security_score(),
                              "history": db.score_history()})
@@ -345,6 +356,11 @@ def serve(host="0.0.0.0", port=8080):
     print(f"NetAuditor v{__version__}  —  nmap: {'yes' if scanner.NMAP else 'MOCK'}")
     print(f"  on device:  http://localhost:{port}")
     print(f"  on LAN:     http://{ip}:{port}")
+    try:
+        if db.get_settings().get("sound_boot"):
+            hw.beep("boot")            # audible "system is up"
+    except Exception:
+        pass
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

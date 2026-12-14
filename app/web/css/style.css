@@ -51,6 +51,9 @@ body {
 .dot.err { background: var(--red); }
 @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(56,189,248,.5)} 70%{box-shadow:0 0 0 10px rgba(56,189,248,0)} 100%{box-shadow:0 0 0 0 rgba(56,189,248,0)} }
 .clock { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
+.batt { display: inline-flex; align-items: center; gap: 4px; font-size: 14px;
+  color: var(--muted); font-variant-numeric: tabular-nums; }
+.batt:empty { display: none; }
 
 /* ---- main view ---- */
 main {

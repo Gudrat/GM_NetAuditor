@@ -346,6 +346,9 @@ _SETTINGS_DEFAULTS = {
     "notify_webhook_url": "",
     "notify_min_sev": "medium",       # info | low | medium | high
     "pw_custom": [],                  # user-maintained [{name,user,password}] list
+    "sound_click": False,             # buzzer tick on button press
+    "sound_done": False,              # buzzer signal when a scan finishes
+    "sound_boot": False,              # buzzer jingle on system start
 }
 
 

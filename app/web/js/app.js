@@ -26,6 +26,7 @@ const I = {
   gauge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
   filetext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
   activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>',
+  volume: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7 6.7 9H3v6h3.7l4.3 4.3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
 };
 
 /* device type → Russian label */
@@ -57,7 +58,7 @@ const TABS = [
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], settings: null, score: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
+const state = { info: null, hosts: [], findings: [], services: [], settings: null, score: null, battery: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
   wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false },
   logs: [], logsLoading: false };
 
@@ -93,7 +94,9 @@ async function boot() {
   installKeyboard();
   $("#brandIcon").innerHTML = I.shield;
   renderTabs();
+  installClickBeep();
   tick(); setInterval(tick, 1000);
+  pollBattery(); setInterval(pollBattery, 15000);
   try {
     state.info = await api("/api/info");
     setStatus();
@@ -110,6 +113,44 @@ function tick() {
   const d = new Date();
   $("#clock").textContent = d.toTimeString().slice(0, 8);
   syncActive();
+}
+
+/* ---------- battery indicator (next to the clock) ---------- */
+function batteryIcon(pct) {
+  const fill = Math.max(2, Math.round(pct / 100 * 16));  // inner bar, 0..16px of the 4..20 span
+  const col = pct > 50 ? "var(--green)" : (pct > 20 ? "var(--orange)" : "var(--red)");
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/>
+    <rect x="4" y="9" width="${fill}" height="6" rx="1" fill="${col}" stroke="none"/></svg>`;
+}
+
+function renderBattery() {
+  const el = $("#batt");
+  if (!el) return;
+  const b = state.battery;
+  if (!b || !b.present) { el.innerHTML = ""; el.removeAttribute("title"); return; }
+  el.innerHTML = batteryIcon(b.percent) + `<span>${b.percent}%</span>`;
+  el.title = `Аккумулятор ${b.percent}%` + (b.volts ? ` · ${b.volts} В` : "");
+}
+
+async function pollBattery() {
+  try { state.battery = await api("/api/battery"); } catch { /* keep old */ }
+  renderBattery();
+}
+
+/* ---------- buzzer click sound ---------- */
+let _lastBeep = 0;
+function installClickBeep() {
+  // Bubble phase: scroll/drag clicks are already cancelled in the tap guard's
+  // capture handler, so only real taps on controls reach us here.
+  document.addEventListener("click", (e) => {
+    if (!(state.settings && state.settings.sound_click)) return;
+    if (!e.target.closest('button, .tab, [role="button"], .net, .pw-add, .pw-del')) return;
+    const now = Date.now();
+    if (now - _lastBeep < 120) return;   // throttle rapid double-taps
+    _lastBeep = now;
+    fetch("/api/beep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "click" }) }).catch(() => { /* ignore */ });
+  });
 }
 
 /* ---------- shared live state (all clients see the same thing) ---------- */
@@ -479,6 +520,14 @@ function viewSettings() {
       <button class="pw-add" id="pwAdd">+ Добавить строку</button>
     </div>
 
+    <div class="set-section">
+      <div class="set-head">${I.volume}<span>Звук</span></div>
+      <div class="hint">Активный buzzer на приборе (GPIO18). Каждый сигнал — свой ритм, чтобы отличать на слух.</div>
+      <label class="switch-row"><span>Звук при нажатии</span><input type="checkbox" id="soundClick" ${s.sound_click ? "checked" : ""}><span class="switch"></span></label>
+      <label class="switch-row"><span>Звук о завершении сканирования</span><input type="checkbox" id="soundDone" ${s.sound_done ? "checked" : ""}><span class="switch"></span></label>
+      <label class="switch-row"><span>Звук загрузки системы</span><input type="checkbox" id="soundBoot" ${s.sound_boot ? "checked" : ""}><span class="switch"></span></label>
+    </div>
+
     <div class="btn-row">
       <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
     </div>
@@ -523,6 +572,9 @@ function collectSettings() {
     notify_telegram_chat: val("tgChat"),
     notify_webhook_url: val("whUrl"),
     notify_min_sev: val("notifyMinSev"),
+    sound_click: chk("soundClick"),
+    sound_done: chk("soundDone"),
+    sound_boot: chk("soundBoot"),
     pw_custom,
   };
 }

@@ -27,7 +27,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
-from . import db, log, netinfo, oui
+from . import db, hw, log, netinfo, oui
 
 NMAP = shutil.which("nmap")
 NMCLI = shutil.which("nmcli")
@@ -169,6 +169,11 @@ def _run_job(jid: str) -> None:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
         log.log(f"Анализ «{jtype}» завершён: {get_job(jid).get('summary') or 'готово'}", "скан")
+        try:
+            if db.get_settings().get("sound_done"):
+                hw.beep("done")        # audible "analysis finished"
+        except Exception:
+            pass
     except _Cancelled:
         _set(jid, status="cancelled", step="Остановлено",
              summary="Сканирование остановлено")
