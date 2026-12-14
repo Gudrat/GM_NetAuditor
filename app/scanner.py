@@ -2769,6 +2769,17 @@ def _speed_scan(jid: str, target: str | None = None) -> int:
             "Проверьте, есть ли у прибора выход в интернет.")
         return 1
 
+    # Persist the structured numbers so the speed page can draw gauges/bars and
+    # a trend chart (findings keep only the human-readable text).
+    db.save_speed({
+        "ts": time.time(),
+        "down": round(dl, 1) if dl else None,
+        "up": round(ul, 1) if ul else None,
+        "ping": round(lat["avg"], 1) if lat.get("avg") is not None else None,
+        "jitter": round(lat["jitter"], 1) if lat.get("jitter") is not None else None,
+        "loss": round(lat["loss"], 1) if lat.get("loss") is not None else None,
+    })
+
     extra = ""
     if lat.get("jitter") is not None:
         extra += f" Джиттер {lat['jitter']:.0f} мс."

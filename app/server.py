@@ -224,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/score":
             self._send_json({**db.security_score(),
                              "history": db.score_history()})
+        elif path == "/api/speed":
+            self._send_json(db.get_speed())
         elif path == "/api/report":
             self._send_html(report.build_html())
         elif path == "/api/scans":

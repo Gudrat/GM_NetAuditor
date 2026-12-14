@@ -59,6 +59,7 @@ const TABS = [
 ];
 
 const state = { info: null, hosts: [], findings: [], services: [], settings: null, score: null, battery: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
+  speed: { last: null, history: [] },
   wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false },
   logs: [], logsLoading: false };
 
@@ -241,8 +242,8 @@ function setStatus(forced) {
 
 async function refreshData() {
   try {
-    [state.hosts, state.findings, state.services, state.settings, state.score] = await Promise.all([
-      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"), api("/api/score"),
+    [state.hosts, state.findings, state.services, state.settings, state.score, state.speed] = await Promise.all([
+      api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"), api("/api/score"), api("/api/speed"),
     ]);
   } catch { /* keep old */ }
 }
@@ -718,6 +719,88 @@ async function clearDevices() {
   if (state.tab === "devices") show("devices");
 }
 
+/* ---------- internet-speed visuals ---------- */
+// relative time, short Russian, from epoch seconds
+function fmtAgo(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (s < 60) return "только что";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} мин назад`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} ч назад`;
+  const d = Math.floor(h / 24);
+  return `${d} дн назад`;
+}
+
+// quality colour for the latency tiles
+function speedQuality(kind, v) {
+  if (v == null) return "var(--muted)";
+  if (kind === "ping")   return v < 30 ? "var(--green)" : (v < 80 ? "var(--orange)" : "var(--red)");
+  if (kind === "jitter") return v < 10 ? "var(--green)" : (v < 30 ? "var(--orange)" : "var(--red)");
+  if (kind === "loss")   return v < 1  ? "var(--green)" : (v < 3  ? "var(--orange)" : "var(--red)");
+  return "var(--muted)";
+}
+
+// round the bar scale up to a readable ceiling (Mbps)
+function niceScale(v) {
+  const steps = [10, 25, 50, 100, 200, 300, 500, 750, 1000];
+  for (const s of steps) if (v <= s) return s;
+  return Math.ceil(v / 500) * 500;
+}
+
+function speedBar(label, val, unit, color, scale) {
+  const pct = (val != null && scale > 0) ? Math.max(2, Math.min(100, val / scale * 100)) : 0;
+  const txt = (val != null) ? val.toFixed(1) : "—";
+  return `<div class="spd-bar">
+    <div class="spd-bar-head"><span>${label}</span><span class="spd-val" style="color:${color}">${txt}<small>${unit}</small></span></div>
+    <div class="spd-track"><div class="spd-fill" style="width:${pct}%;background:${color}"></div></div>
+    <div class="spd-scale"><span>0</span><span>${scale} ${unit}</span></div>
+  </div>`;
+}
+
+// grouped down/up bars over the last runs
+function speedHistChart(hist) {
+  const h = (hist || []).filter((e) => e.down != null || e.up != null).slice(-14);
+  if (h.length < 2) return "";
+  const maxV = Math.max(...h.flatMap((e) => [e.down || 0, e.up || 0]), 1);
+  const W = 300, H = 92, pad = 4;
+  const slot = (W - 2 * pad) / h.length;
+  const bw = Math.max(3, slot / 2 - 2);
+  let bars = "";
+  h.forEach((e, i) => {
+    const x = pad + i * slot + (slot / 2 - bw - 1);
+    const dh = (e.down || 0) / maxV * (H - 2 * pad);
+    const uh = (e.up || 0) / maxV * (H - 2 * pad);
+    bars += `<rect x="${x.toFixed(1)}" y="${(H - pad - dh).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, dh).toFixed(1)}" rx="1.5" fill="var(--green)"/>`;
+    bars += `<rect x="${(x + bw + 1).toFixed(1)}" y="${(H - pad - uh).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, uh).toFixed(1)}" rx="1.5" fill="var(--sky)"/>`;
+  });
+  return `<svg class="spd-hist" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bars}</svg>`;
+}
+
+function speedPanel() {
+  const sp = state.speed || {};
+  const last = sp.last;
+  const hist = sp.history || [];
+  if (!last) return "";
+  const allV = [...hist, last].flatMap((e) => [e.down || 0, e.up || 0]);
+  const scale = niceScale(Math.max(...allV, 1));
+  const tiles = [
+    ["Пинг", last.ping, "мс", speedQuality("ping", last.ping)],
+    ["Джиттер", last.jitter, "мс", speedQuality("jitter", last.jitter)],
+    ["Потери", last.loss, "%", speedQuality("loss", last.loss)],
+  ].map(([l, v, u, c]) =>
+    `<div class="spd-tile"><div class="spd-tile-v" style="color:${c}">${v != null ? v : "—"}<small>${u}</small></div><div class="spd-tile-l">${l}</div></div>`).join("");
+  const chart = speedHistChart(hist);
+  return `<div class="spd-panel">
+    ${speedBar("Загрузка ↓", last.down, "Мбит/с", "var(--green)", scale)}
+    ${speedBar("Отдача ↑", last.up, "Мбит/с", "var(--sky)", scale)}
+    <div class="spd-tiles">${tiles}</div>
+    ${chart ? `<div class="spd-chart-wrap"><div class="spd-chart-head"><span>Динамика</span><div class="spd-legend"><span><i style="background:var(--green)"></i>загрузка</span><span><i style="background:var(--sky)"></i>отдача</span></div></div>${chart}</div>` : ""}
+    ${last.ts ? `<div class="spd-when">Последний замер: ${fmtAgo(last.ts)}</div>` : ""}
+  </div>`;
+}
+
 // A module page: shows the LAST results of this module and a button to run
 // (or re-run) its scan — tapping a tile never starts a scan by surprise.
 function viewModule(key) {
@@ -728,9 +811,10 @@ function viewModule(key) {
   const btn = scanning
     ? `<span class="ic">${I.radar}</span><span>Идёт сканирование…</span>`
     : `<span class="ic">${I.radar}</span><span>${items.length ? "Пересканировать" : "Сканировать"}<span class="sub">${esc(m.sub)}</span></span>`;
+  const panel = (key === "speed") ? speedPanel() : "";
   const body = items.length
-    ? items.map(findingCard).join("")
-    : `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">Пока нет данных</div><div style="margin-top:6px">Нажмите «Сканировать», чтобы проверить.</div></div>`;
+    ? panel + items.map(findingCard).join("")
+    : (panel || `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">Пока нет данных</div><div style="margin-top:6px">Нажмите «Сканировать», чтобы проверить.</div></div>`);
   const clearBtn = (items.length && !scanning)
     ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>Очистить историю</span></button>`
     : "";
