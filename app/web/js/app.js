@@ -30,6 +30,12 @@ const I = {
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>',
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
+  // lucide.dev icons (ISC)
+  printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
+  folderkey: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1.36"/><path d="M19 12v6"/><path d="M19 14h2"/><circle cx="19" cy="20" r="2"/></svg>',
+  folderusers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.254 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1.255"/><circle cx="13" cy="15" r="3"/><path d="M17 22a4 4 0 0 0-8 0"/><path d="M22 22a4 4 0 0 0-1.76-3.314 1 1 0 0 1-.14-1.543 3 3 0 0 0-.6-4.741"/></svg>',
+  cctv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"/><path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"/><path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"/><path d="M2 21v-4"/><path d="M7 9h.01"/></svg>',
+  globecheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 2 2 4-4"/><path d="M2 12h20A10 10 0 1 1 12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 4-10"/></svg>',
 };
 
 /* device type → Russian label */
@@ -48,14 +54,14 @@ const MODULES = [
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router", cat: "Роутер" },
   { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi" },
   { key: "wps", title: "WPS на Wi-Fi", sub: "Подбор WPS-PIN", accent: "var(--pink)", icon: "lock", scan: "wps", cat: "WPS" },
-  { key: "shares", title: "Сетевые папки", sub: "Открытый доступ без пароля", accent: "var(--violet)", icon: "folder", scan: "shares", cat: "Папки" },
-  { key: "cameras", title: "Открытые камеры", sub: "Видео без пароля (RTSP/снимки)", accent: "var(--red)", icon: "camera", scan: "cameras", cat: "Камеры" },
+  { key: "shares", title: "Сетевые папки", sub: "Открытый доступ без пароля", accent: "var(--violet)", icon: "folderusers", scan: "shares", cat: "Папки" },
+  { key: "cameras", title: "Открытые камеры", sub: "Видео без пароля (RTSP/снимки)", accent: "var(--red)", icon: "cctv", scan: "cameras", cat: "Камеры" },
   { key: "dns", title: "DNS-гигиена", sub: "Доверие, DNSSEC, шифрование", accent: "var(--cyan)", icon: "globe", scan: "dns", cat: "DNS" },
-  { key: "exposure", title: "Внешняя экспозиция", sub: "Что видно из интернета", accent: "var(--orange)", icon: "globe", scan: "exposure", cat: "Экспозиция", warn: "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?" },
+  { key: "exposure", title: "Внешняя экспозиция", sub: "Что видно из интернета", accent: "var(--orange)", icon: "globecheck", scan: "exposure", cat: "Экспозиция", warn: "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?" },
   { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
-  { key: "snmp", title: "SNMP «public»", sub: "Открытый доступ к настройкам устройств", accent: "var(--orange)", icon: "router", scan: "snmp", cat: "SNMP" },
-  { key: "printers", title: "Сетевые принтеры", sub: "Печать без пароля (9100/LPD/IPP)", accent: "var(--violet)", icon: "ports", scan: "printers", cat: "Принтеры" },
+  { key: "snmp", title: "SNMP «public»", sub: "Открытый доступ к настройкам устройств", accent: "var(--orange)", icon: "folderkey", scan: "snmp", cat: "SNMP" },
+  { key: "printers", title: "Сетевые принтеры", sub: "Печать без пароля (9100/LPD/IPP)", accent: "var(--violet)", icon: "printer", scan: "printers", cat: "Принтеры" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
   { key: "speed", title: "Скорость интернета", sub: "Пинг, загрузка, отдача", accent: "var(--green)", icon: "activity", scan: "speed", cat: "Скорость", warn: "Тест использует реальный трафик и обращается к внешнему серверу (Cloudflare) для измерения скорости. Запустить?" },
 ];
@@ -762,7 +768,7 @@ function findingCard(f) {
 // Findings grouped under a header per category, so each finding is tied to the
 // module it came from.
 const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "SNMP", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Устройство", "Папки", "Принтеры", "Камеры", "DNS", "Экспозиция", "Скорость", "Изменение"];
-const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "SNMP": "router", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folder", "Принтеры": "ports", "Камеры": "camera", "DNS": "globe", "Экспозиция": "globe", "Скорость": "activity", "Изменение": "diff" };
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "SNMP": "folderkey", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folderusers", "Принтеры": "printer", "Камеры": "cctv", "DNS": "globe", "Экспозиция": "globecheck", "Скорость": "activity", "Изменение": "diff" };
 
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
