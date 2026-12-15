@@ -265,7 +265,10 @@ def _job_full(jid: str, target: str | None) -> None:
 # all findings). Excluded on purpose: passwords (can lock out devices — opt-in)
 # and speed (uses real external traffic) stay manual. Exposure IS included now
 # (it contacts an external STUN server for the public IP — the full-scan confirm
-# dialog warns about this) and SNMP «public» too.
+# dialog warns about this) and SNMP «public» too. «Изменения» is excluded: a full
+# scan wipes everything and re-discovers, so a diff against the saved baseline is
+# meaningless here (and it redundantly re-runs discovery+ports). It stays a
+# separate, deliberate check.
 # Order matters: fast checks first so findings appear quickly, and the slow
 # vulnerability scan (nmap --script vuln across every host) runs last so it
 # never makes the scan look "stuck" before any results show up.
@@ -281,7 +284,6 @@ _FULL_MODULES = [
     ("Защита от deauth", lambda jid: _deauth_scan(jid, None)),
     ("SNMP «public»", lambda jid: _snmp_scan(jid, None)),
     ("Внешняя экспозиция", lambda jid: _exposure_scan(jid, None)),
-    ("Изменения", lambda jid: _changes_scan(jid, None)),
     # NSE-only (no risk review) so it doesn't wipe the findings above.
     ("Уязвимости", lambda jid: _vuln_nse(jid, None)),
 ]
@@ -678,6 +680,16 @@ _VULN_SCRIPTS = ",".join([
     "smb-vuln-ms17-010", "rdp-enum-encryption", "http-methods", "vnc-info",
 ])
 
+# Ports / service names the scripts above can actually act on. A host whose open
+# ports match none of these has nothing for the scripts to do, so we skip it
+# instead of burning the per-host timeout — the main speed-up on IoT devices that
+# only expose an odd high port. Matched by port OR by the service name the port
+# scan's -sV already detected, so a known service on an unusual port still counts.
+_VULN_PORTS = {21, 22, 80, 139, 443, 445, 3389, 5900, 5901,
+               8000, 8008, 8080, 8081, 8181, 8443, 8888, 993, 995}
+_VULN_SVCS = {"ssh", "ftp", "microsoft-ds", "netbios-ssn", "ms-wbt-server",
+              "rdp", "vnc", "http", "https", "http-proxy", "http-alt", "ssl"}
+
 
 def _vuln_scan(jid: str, target: str | None) -> int:
     # Make sure we have something to scan: discover + port-scan if the DB is empty.
@@ -716,17 +728,22 @@ def _vuln_nse(jid: str, target: str | None = None) -> int:
         if not ip:
             continue
         _check_cancel()
-        ports = [str(s["port"]) for s in db.list_services(ip)]
+        # Only the ports the scripts can act on — skip the rest (and whole hosts
+        # with none), so we don't spend a host-timeout on e.g. a lone port 7070.
+        ports = sorted({s["port"] for s in db.list_services(ip)
+                        if s["port"] in _VULN_PORTS
+                        or (s.get("name") or "").lower() in _VULN_SVCS})
         if not ports:
             continue
         _set(jid, step=f"Проверка уязвимостей: {ip}",
              progress=40 + int(55 * i / total))
         # NSE scripts can be slow; cap each host so one stuck host can't tie up
         # the whole vuln scan for minutes (180s — NSE needs more than the 90s
-        # used for plain port scans).
-        xml = _nmap(["-sV", "-T4", "--max-retries", "1", "--host-timeout", "180s",
-                     "--script", _VULN_SCRIPTS,
-                     "-p", ",".join(sorted(set(ports), key=int)), "-oX", "-", ip])
+        # used for plain port scans). version-intensity 2 matches the port scan:
+        # enough to drive the scripts, far faster than the -sV default (7).
+        xml = _nmap(["-sV", "--version-intensity", "2", "-T4", "--max-retries", "1",
+                     "--host-timeout", "180s", "--script", _VULN_SCRIPTS,
+                     "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
         found += _parse_vuln(xml)
         # TLS certificate hygiene on HTTPS ports (expiry / self-signed), via openssl
         for sp in db.list_services(ip):
