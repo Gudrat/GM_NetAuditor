@@ -141,12 +141,16 @@ async function boot() {
   await refreshData();
   _dataSig = dataSig();
   show("dashboard");
+  syncActive();           // pick up an already-running scan at once (idle poll backs off)
 }
 
 function tick() {
+  _tickN++;
   const d = new Date();
   $("#clock").textContent = d.toTimeString().slice(0, 8);
-  syncActive();
+  // Poll the server every second during a scan; idle, back off to ~3 s so the
+  // Pi's CPU can rest between ticks (the clock above still updates each second).
+  if (state.scanning || _tickN % 3 === 0) syncActive();
 }
 
 /* ---------- battery indicator (next to the clock) ---------- */
@@ -223,7 +227,6 @@ async function syncActive() {
   if (_syncBusy) return;
   _syncBusy = true;
   try {
-    _tickN++;
     const r = await api("/api/active");
     const job = r && r.job;
     if (job) {
@@ -238,7 +241,7 @@ async function syncActive() {
       updateProgress(job);
     } else if (state.scanning) {        // scan finished
       await finishScan();
-    } else if (_tickN % 4 === 0) {      // idle: catch out-of-band changes
+    } else if (_tickN % 12 === 0) {     // idle: catch out-of-band changes (~12s)
       const changed = await refreshScanData();
       if (changed && isScanTab() && !isInteracting()) liveUpdate();
     }

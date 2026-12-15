@@ -87,6 +87,12 @@ def start_job(jtype: str, target: str | None = None) -> tuple[str, bool]:
             "progress": 0, "step": "Запуск…", "started": time.time(),
             "finished": None, "summary": "", "nmap": bool(NMAP), "cancel": False,
         }
+        # Keep memory bounded on a 24/7 device: drop oldest finished jobs so the
+        # registry can't grow without limit across months of scheduled scans.
+        if len(_JOBS) > 60:
+            old = [k for k, v in _JOBS.items() if v.get("status") != "running"]
+            for k in old[:len(_JOBS) - 50]:
+                _JOBS.pop(k, None)
     threading.Thread(target=_run_job, args=(jid,), daemon=True).start()
     return jid, True
 
