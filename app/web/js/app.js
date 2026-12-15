@@ -1232,7 +1232,9 @@ async function startScan(type, after) {
   if (state.scanning) return;
   state.afterRoute = after || null;
   state.afterType = type;
-  state.scanning = true; setStatus(); show("dashboard");
+  // Stay on the current screen and show the scanning state in place — don't
+  // yank the user to the dashboard. They can navigate via the bottom nav.
+  state.scanning = true; setStatus(); liveRerender();
   try {
     const { job_id, busy } = await api("/api/scan", {
       method: "POST", headers: { "Content-Type": "application/json" },
