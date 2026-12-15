@@ -6,6 +6,7 @@ background scan threads without needing a connection pool.
 
 import json
 import os
+import secrets
 import sqlite3
 import threading
 import time
@@ -330,6 +331,18 @@ def set_state(key, value):
 def get_state(key):
     rows = _query("SELECT value FROM state WHERE key=?", (key,))
     return rows[0]["value"] if rows else None
+
+
+def get_api_pin() -> str:
+    """Shared 6-digit PIN that gates the API for non-local clients. Generated
+    once on first use and kept in the state table; shown only on the device's
+    own screen (see /api/info for a local client)."""
+    pin = get_state("api_pin")
+    if not pin:
+        pin = f"{secrets.randbelow(1000000):06d}"
+        set_state("api_pin", pin)
+        checkpoint()
+    return pin
 
 
 def checkpoint() -> None:

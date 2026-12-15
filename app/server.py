@@ -7,6 +7,7 @@ screen (kiosk) and from any browser on the LAN by http://<device-ip>:<port>.
 import json
 import os
 import time
+from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -70,12 +71,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_json(self):
         length = int(self.headers.get("Content-Length", 0) or 0)
-        if not length:
+        if length <= 0:
+            return {}
+        if length > 1_000_000:        # nothing we accept is near 1 MB; refuse
+            self.close_connection = True   # don't read a huge body into RAM
             return {}
         try:
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return {}
+
+    # -- auth ----------------------------------------------------------------
+
+    def _client_is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _authed(self):
+        """Local clients (the on-device kiosk) are always trusted; anyone else
+        on the LAN must present the PIN cookie."""
+        if self._client_is_local():
+            return True
+        try:
+            ck = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        except cookies.CookieError:
+            return False
+        tok = ck["na_auth"].value if "na_auth" in ck else ""
+        return bool(tok) and tok == db.get_api_pin()
 
     # -- routing -------------------------------------------------------------
 
@@ -85,6 +106,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(os.path.join(WEB_DIR, "index.html"))
             return
         if path.startswith("/api/"):
+            if not self._authed():
+                self._send_json({"error": "auth"}, 401)
+                return
             self._api_get(path)
             return
         # static files under web/, path-traversal safe
@@ -97,6 +121,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/auth":
+            data = self._read_json()
+            if str(data.get("pin", "")).strip() == db.get_api_pin():
+                body = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie",
+                                 f"na_auth={db.get_api_pin()}; HttpOnly; "
+                                 "SameSite=Strict; Path=/; Max-Age=2592000")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._send_json({"ok": False}, 401)
+            return
+        if not self._authed():
+            self._send_json({"error": "auth"}, 401)
+            return
         if path == "/api/scan":
             data = self._read_json()
             jtype = data.get("type", "full")
@@ -197,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
     def _api_get(self, path):
         if path == "/api/info":
             ip = netinfo.get_lan_ip()
-            self._send_json({
+            info = {
                 "name": "NetAuditor",
                 "version": __version__,
                 "ip": ip,
@@ -206,7 +248,10 @@ class Handler(BaseHTTPRequestHandler):
                 "gateway": netinfo.guess_gateway(ip),
                 "nmap": bool(scanner.NMAP),
                 "wifi": bool(scanner.NMCLI),
-            })
+            }
+            if self._client_is_local():   # PIN shown only on the device's screen
+                info["pin"] = db.get_api_pin()
+            self._send_json(info)
         elif path == "/api/settings":
             self._send_json(db.get_settings())
         elif path == "/api/hosts":
@@ -346,7 +391,11 @@ class _BoundedServer(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         self._sem.acquire()          # backpressure in the accept loop
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._sem.release()      # thread never started — don't leak a slot
+            raise
 
     def process_request_thread(self, request, client_address):
         try:

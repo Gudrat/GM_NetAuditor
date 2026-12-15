@@ -73,7 +73,25 @@ const state = { info: null, hosts: [], findings: [], services: [], settings: nul
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
+async function api(path, opts) {
+  let r = await fetch(path, opts);
+  if (r.status === 401) { await ensureAuth(); r = await fetch(path, opts); }
+  return r.json();
+}
+
+// On the device screen this never fires (localhost is trusted); from another
+// browser on the network the PIN is asked once and kept in a cookie.
+async function ensureAuth() {
+  for (;;) {
+    const pin = window.prompt("Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):");
+    if (pin === null) throw new Error("auth cancelled");
+    const r = await fetch("/api/auth", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: pin.trim() }),
+    });
+    if (r.ok) return;
+  }
+}
 
 /* ---------- tap guard: cancel a click that was really a scroll/drag ---------- */
 function installTapGuard() {
@@ -1004,6 +1022,7 @@ function viewAbout() {
     <div class="card" style="flex-direction:column;align-items:flex-start;gap:10px">
       <div>Открыть с телефона или ПК в этой сети:</div>
       <div class="addr">http://${esc(i.ip || "—")}:${esc(i.port || "")}</div>
+      ${i.pin ? `<div style="margin-top:6px">PIN для доступа из сети:</div><div class="addr">${esc(i.pin)}</div>` : ""}
     </div>
     <div class="card" style="flex-direction:column;align-items:stretch">
 	  <div class="info-row"><span>Автор</span><b>Gudrat Mehdiyev</b></div>

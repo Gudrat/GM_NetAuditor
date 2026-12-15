@@ -11,6 +11,7 @@ persisted to the SQLite database.
 import base64
 import hashlib
 import http.cookiejar
+import ipaddress
 import json
 import random
 import secrets
@@ -51,11 +52,30 @@ class _Cancelled(Exception):
     """Raised inside a scan thread when the user requested a stop."""
 
 
+def _valid_target(t: str) -> bool:
+    """True only for an IP, CIDR subnet or plain hostname. Anything starting
+    with '-' or carrying odd characters is rejected, so a target from the API
+    can never be smuggled in as an nmap option (argument injection — the scan
+    engine runs as root)."""
+    if not t or len(t) > 255 or t[0] == "-":
+        return False
+    try:
+        ipaddress.ip_network(t, strict=False)
+        return True
+    except ValueError:
+        pass
+    return all(c.isalnum() or c in ".-_" for c in t)
+
+
 def start_job(jtype: str, target: str | None = None) -> tuple[str, bool]:
     """Start a scan. Returns (job_id, started). If a scan is already running,
     does NOT start a second one (would swap a 512 MB Pi to death) — returns the
     running job's id with started=False so the caller can say "уже идёт". The
     check-and-insert is atomic under the lock to avoid a race between clients."""
+    if target and not _valid_target(target):
+        log.log(f"Отклонён недопустимый target «{target}» — сканируем сеть целиком",
+                "скан")
+        target = None
     with _JLOCK:
         running = next((j for j in _JOBS.values()
                         if j.get("status") == "running"), None)
