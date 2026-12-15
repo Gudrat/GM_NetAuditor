@@ -1793,8 +1793,9 @@ def _parse_smb_shares(xml_text: str) -> list[tuple[str, str, str]]:
         return []
     out: list[tuple[str, str, str]] = []
     for host in root.findall("host"):
-        addr = host.find("address")
-        ip = addr.get("addr") if addr is not None else None
+        # a LAN host lists both ipv4 and mac addresses in unspecified order
+        ip = next((a.get("addr") for a in host.findall("address")
+                   if a.get("addrtype") == "ipv4"), None)
         if not ip:
             continue
         ports = host.find("ports")
