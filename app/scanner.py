@@ -1919,23 +1919,19 @@ def _rtsp_describe(ip: str, port: int, path: str) -> str | None:
 
 def _rtsp_open_path(ip: str, port: int) -> str | None:
     """Return a path whose stream is served WITHOUT auth, '__auth__' if the
-    camera requires a password, or None if nothing answered as RTSP."""
-    saw_rtsp = False
+    camera requires a password, or None if no open stream was found."""
     saw_auth = False
     for path in _RTSP_PATHS:
         _check_cancel()
         line = _rtsp_describe(ip, port, path)
         if not line or "RTSP/" not in line:
             continue
-        saw_rtsp = True
         code = line.split()[1] if len(line.split()) > 1 else ""
         if code == "200":
             return path
         if code in ("401", "403"):
             saw_auth = True
-    if saw_auth:
-        return "__auth__"
-    return None if not saw_rtsp else "__auth__"
+    return "__auth__" if saw_auth else None
 
 
 def _http_snapshot_open(ip: str, port: int) -> str | None:
@@ -1951,7 +1947,7 @@ def _http_snapshot_open(ip: str, port: int) -> str | None:
             with urllib.request.urlopen(req, timeout=4) as r:
                 ct = (r.headers.get("Content-Type") or "").lower()
                 blob = r.read(4)
-                if "image" in ct or blob[:3] == b"\xff\xd8\xff":
+                if "image" in ct or "multipart" in ct or blob[:3] == b"\xff\xd8\xff":
                     return path
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
