@@ -159,6 +159,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "wps":
             n = _wps_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"WPS: проверок {n}")
+        elif jtype == "shares":
+            n = _shares_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"Папки: проверок {n}")
         elif jtype == "deauth":
             n = _deauth_scan(jid, target)
             _set(jid, summary=f"Защита от deauth: проверок {n}")
@@ -1680,6 +1683,125 @@ def _risk_review() -> None:
             sev, title, detail, rec = _RISK_RULES[key]
             db.add_finding(s["ip"], sev, "Опасный сервис",
                            f"{title} — порт {s['port']}", detail, rec)
+
+
+# ---- open network shares (anonymous SMB) -----------------------------------
+# "Port 445 open" is not the same as "data exposed". A share that a null/guest
+# session can READ (or worse, WRITE) means anyone on the LAN can download —
+# or modify/delete — your files. Very common on home NAS/PC with default
+# sharing. We enumerate anonymous access with nmap (already present), read-only,
+# own network. Administrative shares (IPC$/ADMIN$/*$) are skipped — they are
+# normal and not a user-data leak.
+
+def _smb_hosts() -> list[str]:
+    """IPs known to have SMB (445) or NetBIOS (139) open, from the saved scan."""
+    ips = set()
+    for s in db.list_services():
+        if s.get("port") in (445, 139):
+            ips.add(s["ip"])
+    return sorted(ips)
+
+
+def _parse_smb_shares(xml_text: str) -> list[tuple[str, str, str]]:
+    """-> (ip, share, access) for anonymously reachable, non-admin shares.
+    access is 'READ' or 'READ/WRITE'."""
+    if not xml_text.strip():
+        return []
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    out: list[tuple[str, str, str]] = []
+    for host in root.findall("host"):
+        addr = host.find("address")
+        ip = addr.get("addr") if addr is not None else None
+        if not ip:
+            continue
+        ports = host.find("ports")
+        if ports is None:
+            continue
+        for p in ports.findall("port"):
+            for sc in p.findall("script"):
+                if sc.get("id") != "smb-enum-shares":
+                    continue
+                txt = sc.get("output", "") or ""
+                share = None
+                for raw in txt.splitlines():
+                    s = raw.strip()
+                    if s.startswith("\\\\") and s.endswith(":"):
+                        share = s[:-1].rstrip("\\").split("\\")[-1]
+                    elif share and s.lower().startswith("anonymous access:"):
+                        val = s.split(":", 1)[1].strip().upper()
+                        if share.endswith("$") or share.upper() in (
+                                "IPC$", "ADMIN$", "PRINT$"):
+                            share = None
+                            continue
+                        if "READ/WRITE" in val:
+                            out.append((ip, share, "READ/WRITE"))
+                        elif "READ" in val:
+                            out.append((ip, share, "READ"))
+                        share = None
+    return out
+
+
+def _shares_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("Папки")
+    log.log("Проверка сетевых папок: анонимный доступ к SMB (пассивно)", "shares")
+    if not NMAP:
+        db.add_finding(
+            None, "info", "Папки", "Проверка недоступна",
+            "На приборе не найден nmap, поэтому проверить доступ к сетевым "
+            "папкам нельзя.",
+            "Установите nmap (sudo apt install nmap).")
+        return 1
+    hosts = [target] if target else _smb_hosts()
+    if not hosts:
+        db.add_finding(
+            None, "info", "Папки", "Устройств с общим доступом не найдено",
+            "В сохранённом списке нет устройств с открытым SMB (порт 445 или "
+            "139). Возможно, сеть ещё не просканирована.",
+            "Запустите «Сканировать сеть», затем повторите проверку папок.")
+        _set(jid, summary="Сетевых папок с доступом не найдено")
+        return 1
+
+    n = 0
+    total = 0
+    for i, ip in enumerate(hosts):
+        _check_cancel()
+        _set(jid, step=f"Проверка папок {ip}…",
+             progress=15 + int(75 * i / max(1, len(hosts))))
+        xml = _nmap(["-p", "445", *_SCAN_LIMITS, "--script", "smb-enum-shares",
+                     "-oX", "-", ip])
+        for sip, name, access in _parse_smb_shares(xml):
+            total += 1
+            if access == "READ/WRITE":
+                db.add_finding(
+                    sip, "high", "Папки", f"Папка «{name}» открыта на запись всем",
+                    f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
+                    "чтение И запись — любой в вашей сети может скачать, изменить "
+                    "или удалить файлы в ней.",
+                    "Закройте анонимный доступ: включите вход по паролю для этой "
+                    "папки или уберите её из общего доступа.")
+            else:
+                db.add_finding(
+                    sip, "medium", "Папки", f"Папка «{name}» открыта на чтение всем",
+                    f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
+                    "чтение — любой в вашей сети может скачать её содержимое.",
+                    "Включите вход по паролю для этой папки или ограничьте доступ "
+                    "конкретным пользователям.")
+            n += 1
+
+    if total == 0:
+        db.add_finding(
+            None, "info", "Папки", "Открытых сетевых папок не найдено",
+            f"Проверено устройств с общим доступом: {len(hosts)}. Папок, "
+            "доступных без пароля, не обнаружено.",
+            "Хорошо. Держите общий доступ под паролем.")
+        n += 1
+
+    _set(jid, summary=(f"Открытых папок без пароля: {total}" if total
+                       else "Открытых папок не найдено"))
+    return n
 
 
 # ---- Wi-Fi airspace audit --------------------------------------------------
