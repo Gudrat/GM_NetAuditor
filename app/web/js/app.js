@@ -3,6 +3,7 @@
 /* ---------- inline icons (feather-style) ---------- */
 const I = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12h6"/><path d="M12 9v6"/></svg>',
+  shieldhouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12.6 12 10l3 2.6"/><path d="M9.8 12.1V15.3h4.4V12.1"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
   radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M4 6h.01"/><path d="M2.29 9.62a10 10 0 1 0 19.02-1.27"/><path d="M16.24 7.76a6 6 0 1 0-8.01 8.91"/><path d="M12 18h.01"/><path d="M17.99 11.66a6 6 0 0 1-2.22 5.01"/><circle cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/></svg>',
   devices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-4.4"/><path d="M7 18h.01"/><rect x="3" y="8" width="8" height="14" rx="2"/></svg>',
@@ -133,7 +134,7 @@ function installTapGuard() {
 async function boot() {
   installTapGuard();
   installKeyboard();
-  $("#brandIcon").innerHTML = I.shield;
+  $("#brandIcon").innerHTML = I.shieldhouse;
   renderTabs();
   installClickBeep();
   tick(); setInterval(tick, 1000);
@@ -284,7 +285,7 @@ function setStatus(forced) {
   if (forced === "err") { dot.className = "dot err"; txt.textContent = "нет связи с прибором"; return; }
   if (state.scanning) { dot.className = "dot scan"; txt.textContent = "сканирование…"; return; }
   if (state.info && !state.info.nmap) { dot.className = "dot mock"; txt.textContent = "демо-режим (нет nmap)"; return; }
-  dot.className = "dot ok"; txt.textContent = "готов · nmap";
+  dot.className = "dot ok"; txt.textContent = "готов";
 }
 
 async function refreshData() {
@@ -580,9 +581,7 @@ function viewSettings() {
       <div class="field"><label>Интервал</label><select id="schedInterval">
         ${iv(30, "30 минут")}${iv(60, "1 час")}${iv(180, "3 часа")}${iv(360, "6 часов")}${iv(720, "12 часов")}${iv(1440, "24 часа")}
       </select></div>
-      <div class="field"><label>Что сканировать</label><select id="schedType">
-        ${opt("sched_type", "changes", "Изменения (лёгкое)")}${opt("sched_type", "full", "Полный аудит")}${opt("sched_type", "vuln", "Уязвимости")}${opt("sched_type", "router", "Роутер")}${opt("sched_type", "wifi", "Wi-Fi")}
-      </select></div>
+      <div class="hint">По расписанию выполняется лёгкая проверка изменений (новые хосты/порты). Полный аудит, уязвимости и пароли запускаются только вручную.</div>
       <label class="switch-row"><span>Оповещать о неизвестных устройствах</span><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label>
       <div class="hint">Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».</div>
       <div class="field"><label>Доп. подсети (через запятую)</label><input type="text" id="scanSubnets" value="${esc(s.scan_subnets || "")}" placeholder="10.0.0.0/24, 192.168.1.0/24"></div>
@@ -662,7 +661,6 @@ function collectSettings() {
   return {
     sched_enabled: chk("schedEnabled"),
     sched_interval_min: parseInt(val("schedInterval"), 10),
-    sched_type: val("schedType"),
     notify_enabled: chk("notifyEnabled"),
     notify_channel: val("notifyChannel"),
     notify_telegram_token: val("tgToken"),

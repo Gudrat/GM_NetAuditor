@@ -131,6 +131,9 @@ def record_scan(job: dict) -> None:
         (job["type"], job.get("target"), job["status"],
          job["started"], job.get("finished"), job.get("summary", "")),
     )
+    # Keep the history bounded on a 24/7 device (like scores) — oldest rows go.
+    _write("DELETE FROM scans WHERE id NOT IN "
+           "(SELECT id FROM scans ORDER BY id DESC LIMIT 500)")
 
 
 def list_scans(limit: int = 50):

@@ -52,8 +52,10 @@ def _tick() -> None:
         return  # don't pile scans up on a weak device
 
     db.set_state("last_sched_run", str(now))
-    jtype = s.get("sched_type") or "changes"
-    jid, _ = scanner.start_job(jtype)
+    # Scheduled scans are always the light change-detection pass. Heavier types
+    # (full/vuln) and especially "passwords" (device-lockout risk) must never run
+    # unattended, so the scheduler ignores sched_type and never trusts it.
+    jid, _ = scanner.start_job("changes")
 
     for _ in range(_WAIT_TICKS):
         job = scanner.get_job(jid)

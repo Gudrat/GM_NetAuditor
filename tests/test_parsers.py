@@ -143,6 +143,33 @@ def test_probe_adb_classifies_response():
     assert _probe_adb("127.0.0.1", _one_shot_server(b"\x00\x00\x00\x00")) is None
 
 
+def test_risk_review_keys_smb_by_port_not_name():
+    # Regression guard: nmap -sV reports a NAS's Samba on 445 with the service
+    # NAME "netbios-ssn". The risk review must key 139/445 by PORT, so 445 is
+    # flagged as SMB (medium) and 139 as NetBIOS (low) — not the other way round.
+    import os
+    import tempfile
+
+    from app import db, scanner
+
+    fd, path = tempfile.mkstemp(suffix=".sqlite")
+    os.close(fd)
+    try:
+        db.init_db(path)
+        db.upsert_service("192.168.0.69", 445, "tcp", "netbios-ssn")
+        db.upsert_service("192.168.0.69", 139, "tcp", "netbios-ssn")
+        scanner._risk_review()
+        sev = {f["title"]: f["severity"] for f in db.list_findings()}
+        assert any("SMB" in t and s == "medium" for t, s in sev.items()), sev
+        assert any("NetBIOS" in t and s == "low" for t, s in sev.items()), sev
+    finally:
+        for p in (path, path + "-wal", path + "-shm"):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
