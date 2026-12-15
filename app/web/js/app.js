@@ -50,6 +50,7 @@ const MODULES = [
   { key: "wps", title: "WPS на Wi-Fi", sub: "Подбор WPS-PIN", accent: "var(--pink)", icon: "lock", scan: "wps", cat: "WPS" },
   { key: "shares", title: "Сетевые папки", sub: "Открытый доступ без пароля", accent: "var(--violet)", icon: "folder", scan: "shares", cat: "Папки" },
   { key: "cameras", title: "Открытые камеры", sub: "Видео без пароля (RTSP/снимки)", accent: "var(--red)", icon: "camera", scan: "cameras", cat: "Камеры" },
+  { key: "dns", title: "DNS-гигиена", sub: "Доверие, DNSSEC, шифрование", accent: "var(--cyan)", icon: "globe", scan: "dns", cat: "DNS" },
   { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },

@@ -165,6 +165,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "cameras":
             n = _cameras_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"Камеры: проверок {n}")
+        elif jtype == "dns":
+            n = _dns_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"DNS: проверок {n}")
         elif jtype == "deauth":
             n = _deauth_scan(jid, target)
             _set(jid, summary=f"Защита от deauth: проверок {n}")
@@ -3039,6 +3042,141 @@ def _mitm_dns(jid: str) -> int:
             "Действий не требуется.")
         added += 1
     return added
+
+
+# ---- DNS hygiene (resolver trust, DNSSEC, encrypted DNS) -------------------
+# DNS is the backbone of all traffic: a hijacked or plaintext resolver silently
+# sends you to phishing and leaks your whole browsing history. The MITM module
+# detects ACTIVE tampering; this module checks POSTURE — is the resolver one you
+# trust, does it validate DNSSEC, is encrypted DNS (DoT) available. All probes
+# are small read-only DNS/TLS requests to the resolver the network already uses.
+
+# Well-known public resolvers (benign if configured on purpose).
+_TRUSTED_DNS = {
+    "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare",
+    "8.8.8.8": "Google", "8.8.4.4": "Google",
+    "9.9.9.9": "Quad9", "149.112.112.112": "Quad9",
+    "208.67.222.222": "OpenDNS", "208.67.220.220": "OpenDNS",
+    "94.140.14.14": "AdGuard", "94.140.15.15": "AdGuard",
+    "76.76.2.0": "Control D", "76.76.10.0": "Control D",
+}
+
+
+def _dns_query(server: str, name: str, qtype: int = 1,
+               timeout: float = 4.0) -> tuple[int | None, int]:
+    """Minimal DNS/UDP query to a SPECIFIC server. Returns (rcode, ancount),
+    or (None, 0) on failure/timeout."""
+    tid = secrets.token_bytes(2)
+    header = tid + b"\x01\x00" + b"\x00\x01" + b"\x00\x00" * 3  # RD set, qd=1
+    q = b""
+    for part in name.strip(".").split("."):
+        try:
+            label = part.encode("ascii")
+        except UnicodeEncodeError:
+            label = part.encode("idna")
+        q += bytes([len(label)]) + label
+    q += b"\x00" + qtype.to_bytes(2, "big") + b"\x00\x01"       # class IN
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(timeout)
+            s.sendto(header + q, (server, 53))
+            data, _ = s.recvfrom(1024)
+    except OSError:
+        return None, 0
+    if len(data) < 12 or data[:2] != tid:
+        return None, 0
+    return data[3] & 0x0F, int.from_bytes(data[6:8], "big")
+
+
+def _dot_available(server: str, timeout: float = 4.0) -> bool:
+    """True if the resolver answers a TLS handshake on 853 (DNS-over-TLS)."""
+    ctx = ssl._create_unverified_context()   # reachability only, not cert trust
+    try:
+        with socket.create_connection((server, 853), timeout=timeout) as raw:
+            with ctx.wrap_socket(raw, server_hostname=server):
+                return True
+    except (OSError, ssl.SSLError, ValueError):
+        return False
+
+
+def _dns_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("DNS")
+    log.log("Проверка DNS: доверие резолверам, DNSSEC, шифрование (DoT)", "dns")
+    gw = netinfo.guess_gateway()
+    servers = _dns_servers()
+    n = 0
+    if not servers:
+        db.add_finding(
+            None, "info", "DNS", "DNS-серверы не определены",
+            "В /etc/resolv.conf нет ни одного nameserver.",
+            "Проверьте сетевые настройки прибора.")
+        _set(jid, summary="DNS-серверы не определены")
+        return 1
+
+    _set(jid, step="Проверяю резолверы…", progress=30)
+    external = [s for s in servers
+                if not _is_private(s) and not s.startswith("127.")]
+    for s in external:
+        if s in _TRUSTED_DNS:
+            db.add_finding(
+                s, "info", "DNS", f"Публичный DNS: {_TRUSTED_DNS[s]}",
+                f"Сеть использует известный публичный DNS {s} ({_TRUSTED_DNS[s]}).",
+                "Если вы настраивали его сами — всё в порядке.")
+        else:
+            db.add_finding(
+                s, "low", "DNS", "DNS направлен на неизвестный сервер",
+                f"Запросы имён идут на внешний DNS {s}, который не входит в список "
+                "известных публичных сервисов. Если вы его не настраивали — это "
+                "может быть перенаправление DNS.",
+                "Убедитесь, что этот DNS задали вы (на роутере или устройстве). "
+                "Иначе верните DNS на роутер или доверенный сервис.")
+        n += 1
+
+    # pick a resolver to test against (prefer a non-loopback one)
+    primary = next((s for s in servers if not s.startswith("127.")), servers[0])
+
+    _check_cancel()
+    _set(jid, step="Проверка DNSSEC…", progress=60)
+    rcode, _an = _dns_query(primary, "dnssec-failed.org")
+    if rcode == 0:
+        db.add_finding(
+            primary, "low", "DNS", "DNSSEC не проверяется",
+            f"Резолвер {primary} выдал ответ для заведомо «сломанного» по подписи "
+            "домена dnssec-failed.org — значит, он не проверяет подписи DNSSEC и "
+            "не отсекает поддельные ответы.",
+            "Используйте резолвер с проверкой DNSSEC (например, 1.1.1.1 или "
+            "9.9.9.9) или включите DNSSEC на роутере.")
+        n += 1
+    elif rcode == 2:
+        db.add_finding(
+            primary, "info", "DNS", "DNSSEC проверяется — хорошо",
+            f"Резолвер {primary} отклонил домен с неверной подписью "
+            "(dnssec-failed.org) — проверка DNSSEC работает.",
+            "Действий не требуется.")
+        n += 1
+
+    _check_cancel()
+    _set(jid, step="Проверка шифрования DNS…", progress=85)
+    if _dot_available(primary):
+        db.add_finding(
+            primary, "info", "DNS", "Доступно шифрование DNS (DoT)",
+            f"Резолвер {primary} принимает DNS-over-TLS (порт 853) — запросы "
+            "можно отправлять в зашифрованном виде.",
+            "Включите DoT/DoH в настройках роутера или устройств, чтобы запросы "
+            "имён не были видны в сети и провайдеру.")
+    else:
+        db.add_finding(
+            primary, "info", "DNS", "Шифрование DNS не подтверждено",
+            f"Резолвер {primary} не ответил на DNS-over-TLS (порт 853): либо он "
+            "не поддерживает шифрование, либо порт 853 закрыт в вашей сети. "
+            "Если шифрования нет, обычные DNS-запросы видны на пути трафика и "
+            "провайдеру.",
+            "Рассмотрите публичный резолвер с DoT/DoH (1.1.1.1, 9.9.9.9) и "
+            "включите шифрование DNS на роутере или устройствах.")
+    n += 1
+
+    _set(jid, summary=f"DNS: проверок {n}")
+    return n
 
 
 # ---- internet speed / quality ---------------------------------------------
