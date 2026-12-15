@@ -426,6 +426,7 @@ _SETTINGS_DEFAULTS = {
     "notify_telegram_chat": "",
     "notify_webhook_url": "",
     "notify_min_sev": "medium",       # info | low | medium | high
+    "alert_unknown": False,           # raise a finding for devices not marked "свои"
     "pw_custom": [],                  # user-maintained [{name,user,password}] list
     "sound_click": False,             # buzzer tick on button press
     "sound_done": False,              # buzzer signal when a scan finishes

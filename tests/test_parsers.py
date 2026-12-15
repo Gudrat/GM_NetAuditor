@@ -10,7 +10,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.scanner import _parse_hosts, _parse_smb_shares, _valid_target  # noqa: E402
+from app.scanner import (  # noqa: E402
+    _parse_hosts, _parse_smb_shares, _valid_target,
+    _snmp_get, _collect_octets, _ber_parse_len, _ber_tlv, _ber_int,
+    _SNMP_SYSDESCR,
+)
 
 
 def test_parse_hosts_picks_ipv4_and_open_ports():
@@ -61,6 +65,30 @@ def test_valid_target_blocks_option_injection():
     assert not _valid_target("1.2.3.4 --flag")       # space / odd char
     assert not _valid_target("")
     assert not _valid_target("x" * 256)              # absurdly long
+
+
+def test_snmp_get_is_wellformed_and_carries_community():
+    pkt = _snmp_get("public", 42, 1)          # v2c GET of sysDescr.0
+    assert pkt[0] == 0x30                      # top-level SEQUENCE
+    octs = []
+    ln, j = _ber_parse_len(pkt, 1)
+    _collect_octets(pkt, j, j + ln, octs)
+    assert b"public" in octs
+
+
+def test_snmp_response_sysdescr_extracted():
+    # Craft a v2c GetResponse carrying sysDescr = "Acme Switch v1.2".
+    varbind = _ber_tlv(0x30, _ber_tlv(0x06, _SNMP_SYSDESCR)
+                       + _ber_tlv(0x04, b"Acme Switch v1.2"))
+    pdu = _ber_tlv(0xA2, _ber_int(42) + _ber_int(0) + _ber_int(0)
+                   + _ber_tlv(0x30, varbind))
+    resp = _ber_tlv(0x30, _ber_int(1) + _ber_tlv(0x04, b"public") + pdu)
+    octs = []
+    ln, j = _ber_parse_len(resp, 1)
+    _collect_octets(resp, j, j + ln, octs)
+    decoded = [o.decode() for o in octs]
+    assert "public" in decoded                 # community echoed
+    assert "Acme Switch v1.2" in decoded        # the model string we report
 
 
 def main():

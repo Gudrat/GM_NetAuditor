@@ -209,6 +209,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "mitm":
             n = _mitm_scan(jid, target)
             _set(jid, summary=f"Защита от MITM: проверок {n}")
+        elif jtype == "snmp":
+            n = _snmp_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"SNMP: проверок {n}")
         elif jtype == "speed":
             n = _speed_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or "Тест скорости завершён")
@@ -319,8 +322,167 @@ def _discover(subnet: str, jid: str) -> list[dict]:
         db.upsert_host(h["ip"], h.get("mac"), vendor, h.get("hostname"))
     db.set_hosts_online([h["ip"] for h in hosts])
     _classify_hosts()
+    _flag_unknown_devices()
     _set(jid, progress=40)
     return hosts
+
+
+def _flag_unknown_devices() -> None:
+    """Alert on devices that are online but the user hasn't marked as trusted
+    («своё»). Off by default; a small office turns it on after labelling its own
+    kit, so a new unknown device joining the network raises one finding (which a
+    scheduled scan then forwards as a notification). Re-run idempotently: the
+    category is cleared and rebuilt each discovery."""
+    db.clear_findings("Устройство")
+    if not db.get_settings().get("alert_unknown"):
+        return
+    unknown = [h for h in db.list_hosts() if h.get("online") and not h.get("known")]
+    if not unknown:
+        return
+    names = ", ".join(
+        f"{h['ip']} ({h.get('name') or h.get('hostname') or h.get('vendor') or '?'})"
+        for h in unknown[:20])
+    more = f" и ещё {len(unknown) - 20}" if len(unknown) > 20 else ""
+    db.add_finding(
+        None, "medium", "Устройство",
+        f"Неизвестные устройства в сети: {len(unknown)}",
+        f"Не отмечены как свои: {names}{more}. "
+        "Чужое устройство в сети может перехватывать трафик или искать уязвимости.",
+        "Откройте «Устройства»: пометьте свои как доверенные, незнакомые — "
+        "отключите от сети или выясните, чьи они.")
+
+
+# ---- SNMP «public» check ---------------------------------------------------
+# Many office switches, printers and UPSes ship with SNMP v1/v2c open and the
+# factory community string "public", which leaks the device config and a map of
+# the network to anyone on the LAN. We send one read-only GET of sysDescr.0 with
+# community "public"; any well-formed answer means "public" works. Pure stdlib:
+# the SNMP packet is built and parsed by hand (BER/ASN.1) over a UDP socket.
+
+_SNMP_SYSDESCR = bytes([0x2B, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00])  # 1.3.6.1.2.1.1.1.0
+
+
+def _ber_len(n: int) -> bytes:
+    if n < 0x80:
+        return bytes([n])
+    b = []
+    while n:
+        b.insert(0, n & 0xFF)
+        n >>= 8
+    return bytes([0x80 | len(b)]) + bytes(b)
+
+
+def _ber_tlv(tag: int, val: bytes) -> bytes:
+    return bytes([tag]) + _ber_len(len(val)) + val
+
+
+def _ber_int(n: int) -> bytes:
+    v = bytearray()
+    x = n
+    while True:
+        v.insert(0, x & 0xFF)
+        x >>= 8
+        if x == 0 and not (v[0] & 0x80):
+            break
+        if x == -1:
+            break
+    return _ber_tlv(0x02, bytes(v))
+
+
+def _snmp_get(community: str, reqid: int, version: int) -> bytes:
+    """version: 0 = SNMPv1, 1 = SNMPv2c."""
+    varbind = _ber_tlv(0x30, _ber_tlv(0x06, _SNMP_SYSDESCR) + _ber_tlv(0x05, b""))
+    pdu = _ber_tlv(0xA0, _ber_int(reqid) + _ber_int(0) + _ber_int(0)
+                   + _ber_tlv(0x30, varbind))
+    return _ber_tlv(0x30, _ber_int(version)
+                    + _ber_tlv(0x04, community.encode()) + pdu)
+
+
+def _ber_parse_len(data: bytes, i: int) -> tuple[int, int]:
+    b = data[i]
+    i += 1
+    if b < 0x80:
+        return b, i
+    n = b & 0x7F
+    return int.from_bytes(data[i:i + n], "big"), i + n
+
+
+def _collect_octets(data: bytes, i: int, end: int, out: list) -> None:
+    while i < end:
+        tag = data[i]
+        i += 1
+        ln, i = _ber_parse_len(data, i)
+        if tag in (0x30, 0xA0, 0xA1, 0xA2, 0xA3):     # constructed → recurse
+            _collect_octets(data, i, i + ln, out)
+        elif tag == 0x04:                              # OCTET STRING
+            out.append(data[i:i + ln])
+        i += ln
+
+
+def _snmp_probe(ip: str, timeout: float = 1.0) -> str | None:
+    """Return the device's sysDescr (or a marker) if it answers SNMP with
+    community "public"; None if it doesn't answer. Tries v2c then v1."""
+    for version in (1, 0):
+        reqid = uuid.uuid4().int & 0x7FFFFFFF
+        pkt = _snmp_get("public", reqid, version)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(timeout)
+        try:
+            s.sendto(pkt, (ip, 161))
+            data, _ = s.recvfrom(4096)
+        except OSError:
+            continue
+        finally:
+            try:
+                s.close()
+            except OSError:
+                pass
+        if not data or data[0] != 0x30:
+            continue
+        octs: list = []
+        try:
+            ln, j = _ber_parse_len(data, 1)
+            _collect_octets(data, j, j + ln, octs)
+        except (IndexError, ValueError):
+            pass
+        desc = ""
+        for o in octs:
+            t = o.decode("utf-8", "replace").strip()
+            if t and t != "public" and t.isprintable() and len(t) > len(desc):
+                desc = t
+        return desc or "(отвечает на SNMP)"
+    return None
+
+
+def _snmp_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("SNMP")
+    hosts = [h for h in db.list_hosts() if h.get("online")]
+    if target:
+        hosts = [h for h in hosts if h["ip"] == target] or [{"ip": target}]
+    found = 0
+    for i, h in enumerate(hosts):
+        _check_cancel()
+        ip = h["ip"]
+        _set(jid, step=f"SNMP: проверка {ip}…",
+             progress=int(95 * i / max(1, len(hosts))))
+        desc = _snmp_probe(ip)
+        if desc is None:
+            continue
+        found += 1
+        name = h.get("name") or h.get("hostname") or h.get("vendor") or ip
+        model = "" if desc == "(отвечает на SNMP)" else f" Модель: {desc}."
+        db.add_finding(
+            ip, "medium", "SNMP",
+            "SNMP открыт с паролем «public» — порт 161/UDP",
+            f"{name}: устройство отвечает на SNMP с заводским сообществом "
+            f"«public».{model} Это раскрывает настройки устройства и карту сети "
+            "любому в локальной сети.",
+            "Смените SNMP-community или отключите SNMP v1/v2c; по возможности "
+            "перейдите на SNMPv3 с аутентификацией.")
+    log.log(f"SNMP «public»: проверено {len(hosts)}, найдено {found}", "snmp")
+    _set(jid, summary=(f"SNMP «public»: найдено {found}" if found
+                       else "SNMP «public» не найден"))
+    return found
 
 
 # ---- device classification -------------------------------------------------

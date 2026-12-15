@@ -54,6 +54,7 @@ const MODULES = [
   { key: "exposure", title: "Внешняя экспозиция", sub: "Что видно из интернета", accent: "var(--orange)", icon: "globe", scan: "exposure", cat: "Экспозиция", warn: "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?" },
   { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
+  { key: "snmp", title: "SNMP «public»", sub: "Открытый доступ к настройкам устройств", accent: "var(--orange)", icon: "router", scan: "snmp", cat: "SNMP" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
   { key: "speed", title: "Скорость интернета", sub: "Пинг, загрузка, отдача", accent: "var(--green)", icon: "activity", scan: "speed", cat: "Скорость", warn: "Тест использует реальный трафик и обращается к внешнему серверу (Cloudflare) для измерения скорости. Запустить?" },
 ];
@@ -566,6 +567,8 @@ function viewSettings() {
       <div class="field"><label>Что сканировать</label><select id="schedType">
         ${opt("sched_type", "changes", "Изменения (лёгкое)")}${opt("sched_type", "full", "Полный аудит")}${opt("sched_type", "vuln", "Уязвимости")}${opt("sched_type", "router", "Роутер")}${opt("sched_type", "wifi", "Wi-Fi")}
       </select></div>
+      <label class="switch-row"><span>Оповещать о неизвестных устройствах</span><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label>
+      <div class="hint">Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».</div>
     </div>
 
     <div class="set-section">
@@ -648,6 +651,7 @@ function collectSettings() {
     notify_telegram_chat: val("tgChat"),
     notify_webhook_url: val("whUrl"),
     notify_min_sev: val("notifyMinSev"),
+    alert_unknown: chk("alertUnknown"),
     sound_click: chk("soundClick"),
     sound_done: chk("soundDone"),
     sound_boot: chk("soundBoot"),
@@ -753,8 +757,8 @@ function findingCard(f) {
 
 // Findings grouped under a header per category, so each finding is tied to the
 // module it came from.
-const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Папки", "Камеры", "DNS", "Экспозиция", "Скорость", "Изменение"];
-const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Папки": "folder", "Камеры": "camera", "DNS": "globe", "Экспозиция": "globe", "Скорость": "activity", "Изменение": "diff" };
+const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "SNMP", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Устройство", "Папки", "Камеры", "DNS", "Экспозиция", "Скорость", "Изменение"];
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "SNMP": "router", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folder", "Камеры": "camera", "DNS": "globe", "Экспозиция": "globe", "Скорость": "activity", "Изменение": "diff" };
 
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
