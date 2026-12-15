@@ -137,10 +137,10 @@ def _run_job(jid: str) -> None:
             _job_full(jid, target)
         elif jtype == "full_reset":
             # «Полное сканирование»: wipe everything found so far (all findings,
-            # all devices and their ports) and rebuild from a clean slate.
+            # all devices and their ports), then run every safe module in order.
             db.clear_findings()
             db.clear_devices()
-            _job_full(jid, target)
+            _job_full_all(jid, target)
         elif jtype == "discovery":
             hosts = _discover(target or netinfo.guess_subnet(), jid)
             _set(jid, summary=f"Найдено устройств: {len(hosts)}")
@@ -225,6 +225,55 @@ def _job_full(jid: str, target: str | None) -> None:
     _set(jid, step="Анализ рисков…", progress=85)
     _risk_review()
     _set(jid, summary=f"Устройств: {len(hosts)}; анализ завершён")
+
+
+# Modules run, in order, by «Полное сканирование». Each clears only its own
+# finding category, so they chain safely after the risk review (which clears
+# all findings). Excluded on purpose: passwords (can lock out devices — opt-in),
+# speed (uses real external traffic) and exposure (reveals the public IP to an
+# external server) — all three stay manual/confirmed.
+# Order matters: fast checks first so findings appear quickly, and the slow
+# vulnerability scan (nmap --script vuln across every host) runs last so it
+# never makes the scan look "stuck" before any results show up.
+_FULL_MODULES = [
+    ("Роутер", lambda jid: _router_check(jid, None)),
+    ("Wi-Fi", lambda jid: _wifi_scan(jid, None)),
+    ("WPS", lambda jid: _wps_scan(jid, None)),
+    ("DNS-гигиена", lambda jid: _dns_scan(jid, None)),
+    ("Защита от MITM", lambda jid: _mitm_scan(jid, None)),
+    ("Сетевые папки", lambda jid: _shares_scan(jid, None)),
+    ("Открытые камеры", lambda jid: _cameras_scan(jid, None)),
+    ("Защита от deauth", lambda jid: _deauth_scan(jid, None)),
+    ("Изменения", lambda jid: _changes_scan(jid, None)),
+    # NSE-only (no risk review) so it doesn't wipe the findings above.
+    ("Уязвимости", lambda jid: _vuln_nse(jid, None)),
+]
+
+
+def _job_full_all(jid: str, target: str | None) -> None:
+    """«Полное сканирование»: network discovery + risk review, then every safe
+    module in sequence. Device inventory and findings were wiped by the caller."""
+    subnet = target or netinfo.guess_subnet()
+    _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=2)
+    hosts = _discover(subnet, jid)
+    _set(jid, step="Сканирование портов…", progress=12)
+    _scan_ports(jid, None)
+    _classify_hosts()
+    _set(jid, step="Анализ рисков…", progress=22)
+    _risk_review()
+
+    total = len(_FULL_MODULES)
+    for i, (label, fn) in enumerate(_FULL_MODULES):
+        _check_cancel()
+        _set(jid, step=f"{label}…", progress=25 + int(70 * i / total))
+        try:
+            fn(jid)
+        except _Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - one module must not abort the rest
+            log.log(f"Полное сканирование: «{label}» — ошибка: {e}", "скан")
+    _set(jid, step="Готово", progress=97,
+         summary=f"Полное сканирование: устройств {len(hosts)}")
 
 
 # ---- discovery -------------------------------------------------------------
@@ -403,6 +452,17 @@ def _vuln_scan(jid: str, target: str | None) -> int:
         _mock_vuln()
         return len(hosts)
 
+    return _vuln_nse(jid, target)
+
+
+def _vuln_nse(jid: str, target: str | None = None) -> int:
+    """The slow NSE + TLS-cert part of the vulnerability scan, WITHOUT the
+    _risk_review() that clears all findings. «Полное сканирование» calls this
+    directly (it already ran the risk review once) so the vuln step, which runs
+    last, doesn't wipe every other module's findings."""
+    if not NMAP:
+        return 0
+    hosts = db.list_hosts()
     targets = [target] if target else [h["ip"] for h in hosts]
     total = max(len(targets), 1)
     found = 0
