@@ -272,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/speed":
             self._send_json(db.get_speed())
         elif path == "/api/report":
-            self._send_html(report.build_html())
+            self._send_html(report.build_html(self._client_is_local()))
         elif path == "/api/scans":
             self._send_json(db.list_scans())
         elif path == "/api/logs":

@@ -32,7 +32,37 @@ def _grade_color(score: int) -> str:
     return "#dc2626"
 
 
-def build_html() -> str:
+_USB_SCRIPT = """<script>
+(function(){
+  var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
+  function poll(){
+    fetch('/api/usb').then(function(r){return r.json();}).then(function(u){
+      var present = !!(u && u.present);
+      b.disabled = !present;
+      if(present){
+        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
+        h.className='usb-hint ok';
+      } else {
+        h.textContent='USB-флешка не вставлена';
+        h.className='usb-hint';
+      }
+    }).catch(function(){});
+  }
+  b.addEventListener('click', function(){
+    if(b.disabled) return;
+    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
+    fetch('/api/report/save', {method:'POST'}).then(function(r){return r.json();}).then(function(res){
+      if(res && res.ok){ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }
+      else { h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }
+      setTimeout(poll, 1500);
+    }).catch(function(){ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); });
+  });
+  poll(); setInterval(poll, 4000);
+})();
+</script>"""
+
+
+def build_html(local: bool = False) -> str:
     sc = db.security_score()
     score, grade, counts = sc["score"], sc["grade"], sc["counts"]
     findings = db.list_findings()
@@ -84,6 +114,22 @@ def build_html() -> str:
     hosts_html = ("".join(host_rows)
                   or "<tr><td colspan=4>Устройства не обнаружены</td></tr>")
 
+    # The toolbar differs by where the viewer is: on the device (kiosk) printing
+    # doesn't work, so we offer «Сохранить на флешку»; from a browser on the LAN
+    # there's no USB, so we offer «Печать / Сохранить в PDF». No «back» button —
+    # the app's bottom nav handles navigation.
+    if local:
+        bar = ('<div class="bar">'
+               '<button id="usbSaveBtn" disabled>Сохранить на флешку</button>'
+               '<span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>'
+               '</div>')
+        usb_script = _USB_SCRIPT
+    else:
+        bar = ('<div class="bar">'
+               '<button onclick="window.print()">Печать / Сохранить в PDF</button>'
+               '</div>')
+        usb_script = ""
+
     return f"""<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -132,12 +178,7 @@ def build_html() -> str:
   @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }}
     .bar {{ display: none; }} }}
 </style></head><body>
-<div class="bar">
-  <a class="primary" href="/index.html" target="_top">← Назад к прибору</a>
-  <button onclick="window.print()">Печать / Сохранить в PDF</button>
-  <button id="usbSaveBtn" disabled>Сохранить на флешку</button>
-  <span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>
-</div>
+{bar}
 <header>
   <div><h1>NetAuditor — отчёт о безопасности сети</h1>
     <div class="sub">Сеть {_esc(netinfo.guess_subnet(ip))} · прибор {_esc(ip)}
@@ -154,32 +195,5 @@ def build_html() -> str:
 <th>Имя</th></tr></thead><tbody>{hosts_html}</tbody></table>
 <footer>Сформировано NetAuditor v{_esc(__version__)} · {now}.
 Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
-<script>
-(function(){{
-  var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
-  function poll(){{
-    fetch('/api/usb').then(function(r){{return r.json();}}).then(function(u){{
-      var present = !!(u && u.present);
-      b.disabled = !present;
-      if(present){{
-        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
-        h.className='usb-hint ok';
-      }} else {{
-        h.textContent='USB-флешка не вставлена';
-        h.className='usb-hint';
-      }}
-    }}).catch(function(){{}});
-  }}
-  b.addEventListener('click', function(){{
-    if(b.disabled) return;
-    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
-    fetch('/api/report/save', {{method:'POST'}}).then(function(r){{return r.json();}}).then(function(res){{
-      if(res && res.ok){{ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }}
-      else {{ h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }}
-      setTimeout(poll, 1500);
-    }}).catch(function(){{ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); }});
-  }});
-  poll(); setInterval(poll, 4000);
-}})();
-</script>
+{usb_script}
 </body></html>"""

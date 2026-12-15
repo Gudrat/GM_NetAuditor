@@ -309,6 +309,7 @@ function show(tab) {
   state.tab = tab;
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
+  $("#view").classList.toggle("flush", tab === "report");  // report fills the view
   renderView();
   $("#view").scrollTop = 0;
 }
@@ -459,11 +460,9 @@ function scoreCard() {
 }
 
 function viewReport() {
-  // The report page is self-contained (its own print / save-to-USB / back
-  // controls); we just embed it so the bottom nav stays visible.
-  return `<div class="wrap">
-    <iframe src="/api/report" class="report-frame" title="Отчёт NetAuditor"></iframe>
-  </div>`;
+  // Full-bleed embed of the self-contained report page: fills the view like the
+  // standalone page did, but keeps the bottom nav (so no «back» button needed).
+  return `<iframe src="/api/report" class="report-frame" title="Отчёт NetAuditor"></iframe>`;
 }
 
 function viewDevices() {
