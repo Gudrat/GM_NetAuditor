@@ -135,6 +135,12 @@ def _run_job(jid: str) -> None:
         log.log(f"Запуск анализа «{jtype}»" + (f" ({target})" if target else ""), "скан")
         if jtype == "full":
             _job_full(jid, target)
+        elif jtype == "full_reset":
+            # «Полное сканирование»: wipe everything found so far (all findings,
+            # all devices and their ports) and rebuild from a clean slate.
+            db.clear_findings()
+            db.clear_devices()
+            _job_full(jid, target)
         elif jtype == "discovery":
             hosts = _discover(target or netinfo.guess_subnet(), jid)
             _set(jid, summary=f"Найдено устройств: {len(hosts)}")

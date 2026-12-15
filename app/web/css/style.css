@@ -90,6 +90,19 @@ main {
 .hero.is-disabled .scan-hit { cursor: default; background: rgba(255,255,255,.08); }
 .hero.is-disabled .scan-hit:active { transform: none; }
 
+/* dashboard scan row: [Сканировать сеть][Полное сканирование] */
+.scan-row { display: flex; align-items: stretch; gap: 10px; }
+.scan-row .hero { width: auto; }
+.scan-main { flex: 1 1 64%; min-width: 0; }
+.scan-full {
+  flex: 0 0 30%; min-width: 0; padding: 14px 14px;
+  font-size: 15px; gap: 10px;
+  background: linear-gradient(135deg, #b45309, #f97316);
+  box-shadow: 0 10px 30px rgba(249,115,22,.28);
+}
+.scan-full .ic { width: 24px; height: 24px; }
+.scan-full .scan-hit { padding: 6px; }
+
 /* module action row: [Пересканировать][Очистить историю] */
 .mod-actions { display: flex; align-items: stretch; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
 .mod-actions .hero { flex: 1 1 60%; width: auto; }

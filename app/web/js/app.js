@@ -344,41 +344,55 @@ function isInteracting() {
 }
 
 /* ---------- views ---------- */
+// One module tile for the dashboard list. Only the left plate (.row-hit) is a
+// tap target — the rest of the row is inert so a finger can scroll the list
+// without triggering a module.
+function moduleRow(m) {
+  let badge = "";
+  if (m.go) {
+    const n = m.key === "devices" ? state.hosts.length : state.services.length;
+    if (n) badge = `<span class="row-badge">${n}</span>`;
+  } else if (m.cat) {
+    const n = state.findings.filter((f) => f.category === m.cat).length;
+    if (n) badge = `<span class="row-badge">${n}</span>`;
+  }
+  return `<div class="row" style="--accent:${m.accent}">
+    <button class="row-hit" data-mod="${m.key}" aria-label="${esc(m.title)}">
+      <span class="ico">${I[m.icon]}</span>
+    </button>
+    <div class="row-text">
+      <span class="t-title">${m.title}</span>
+      <span class="t-sub">${m.sub}</span>
+    </div>
+    ${badge}
+    <span class="row-go">${I.chevron}</span>
+  </div>`;
+}
+
 function viewDashboard() {
   const prog = state.scanning
     ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">Запуск…</div><button class="stopbtn" id="stopBtn">Остановить сканирование</button></div>`
     : "";
-  const tiles = MODULES.map((m) => {
-    let badge = "";
-    if (m.go) {
-      const n = m.key === "devices" ? state.hosts.length : state.services.length;
-      if (n) badge = `<span class="row-badge">${n}</span>`;
-    } else if (m.cat) {
-      const n = state.findings.filter((f) => f.category === m.cat).length;
-      if (n) badge = `<span class="row-badge">${n}</span>`;
-    }
-    // Only the left plate (.row-hit) is a tap target — the rest of the row is
-    // inert so a finger can scroll the list without triggering a module.
-    return `<div class="row" style="--accent:${m.accent}">
-      <button class="row-hit" data-mod="${m.key}" aria-label="${esc(m.title)}">
-        <span class="ico">${I[m.icon]}</span>
-      </button>
-      <div class="row-text">
-        <span class="t-title">${m.title}</span>
-        <span class="t-sub">${m.sub}</span>
-      </div>
-      ${badge}
-      <span class="row-go">${I.chevron}</span>
-    </div>`;
-  }).join("");
+  // «Изменения» is raised to the top, right under the scan buttons; the rest
+  // of the modules keep their order below it.
+  const changesMod = MODULES.find((m) => m.key === "changes");
+  const changesRow = changesMod ? moduleRow(changesMod) : "";
+  const tiles = MODULES.filter((m) => m.key !== "changes").map(moduleRow).join("");
+  const dis = state.scanning ? "is-disabled" : "";
   return `<div class="wrap">
     ${scoreCard()}
-    <div class="hero hero-iconclick ${state.scanning ? "is-disabled" : ""}" id="scanBtn">
+    <div class="scan-row">
+    <div class="hero hero-iconclick scan-main ${dis}" id="scanBtn">
       <span class="ic scan-hit" id="scanIcon" role="button" tabindex="0" aria-label="Запустить сканирование сети">${I.radar}</span>
       <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"} · нажмите на иконку</span></span>
     </div>
+    <div class="hero hero-iconclick scan-full ${dis}" id="fullBtn">
+      <span class="ic scan-hit" id="fullIcon" role="button" tabindex="0" aria-label="Полное сканирование">${I.radar}</span>
+      <span>Полное<br>сканирование</span>
+    </div>
+    </div>
     ${prog}
-    <div class="modlist">${tiles}</div>
+    <div class="modlist">${changesRow}${tiles}</div>
   </div>`;
 }
 
@@ -1013,6 +1027,17 @@ function wire() {
     const runScan = () => { if (!state.scanning) startScan("discovery"); };
     scanIcon.addEventListener("click", runScan);
     scanIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); runScan(); } });
+  }
+  const fullIcon = $("#fullIcon");
+  if (fullIcon) {
+    const runFull = () => {
+      if (state.scanning) return;
+      confirmRun("Полное сканирование",
+        "Стереть все найденные данные по всем пунктам (устройства, порты и находки) и выполнить новое полное сканирование сети?",
+        () => startScan("full_reset"), "Сканировать");
+    };
+    fullIcon.addEventListener("click", runFull);
+    fullIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); runFull(); } });
   }
   const rep = $("#reportBtn");
   if (rep) rep.addEventListener("click", () => {
