@@ -2023,10 +2023,11 @@ _RISK_RULES = {
              "Видеопоток камеры доступен по сети.",
              "Смените пароль камеры, ограничьте доступ."),
 }
-# Well-known ports mapped by NUMBER, not by nmap's service name. A fast scan can
-# label 445 as "netbios-ssn" (then -sV fixes it later), which otherwise made port
-# 445 show as "Открыт NetBIOS" with dangerous "можно отключить" advice — disabling
-# 445 kills SMB. Port wins over name for these.
+# Well-known ports mapped by NUMBER, not by nmap's service name — the name is an
+# unreliable signal of SMB vs NetBIOS. On a NAS, nmap -sV reports the Samba service
+# on port 445 with the service NAME "netbios-ssn", which otherwise made 445 show as
+# "Открыт NetBIOS" with dangerous "можно отключить" advice — disabling 445 kills
+# SMB. Port wins over name for these.
 _RISK_PORTS = {3389: "ms-wbt-server", 445: "microsoft-ds", 139: "netbios-ssn"}
 
 
