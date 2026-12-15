@@ -173,8 +173,12 @@ main {
 /* progress */
 .progress { margin: 14px 2px 4px; }
 .progress .bar { height: 10px; border-radius: 8px; background: var(--surface2); overflow: hidden; }
-.progress .fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--sky), var(--green)); transition: width .4s ease; }
-.progress .lbl { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.progress .fill { position: relative; height: 100%; width: 0; overflow: hidden; background: linear-gradient(90deg, var(--sky), var(--green)); transition: width .4s ease; }
+/* Running highlight: the bar keeps moving even while % sits on a slow module,
+   so a full scan never looks frozen. */
+.progress .fill::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.4), transparent); animation: scanshimmer 1.1s linear infinite; }
+@keyframes scanshimmer { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
+.progress .lbl { font-size: 14px; color: var(--text); font-weight: 600; margin-top: 8px; }
 
 /* ---- module list (row = inert; only the left plate is tappable) ---- */
 .modlist { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }

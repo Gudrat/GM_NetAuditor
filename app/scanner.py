@@ -262,9 +262,10 @@ def _job_full(jid: str, target: str | None) -> None:
 
 # Modules run, in order, by «Полное сканирование». Each clears only its own
 # finding category, so they chain safely after the risk review (which clears
-# all findings). Excluded on purpose: passwords (can lock out devices — opt-in),
-# speed (uses real external traffic) and exposure (reveals the public IP to an
-# external server) — all three stay manual/confirmed.
+# all findings). Excluded on purpose: passwords (can lock out devices — opt-in)
+# and speed (uses real external traffic) stay manual. Exposure IS included now
+# (it contacts an external STUN server for the public IP — the full-scan confirm
+# dialog warns about this) and SNMP «public» too.
 # Order matters: fast checks first so findings appear quickly, and the slow
 # vulnerability scan (nmap --script vuln across every host) runs last so it
 # never makes the scan look "stuck" before any results show up.
@@ -278,6 +279,8 @@ _FULL_MODULES = [
     ("Сетевые принтеры", lambda jid: _printers_scan(jid, None)),
     ("Открытые камеры", lambda jid: _cameras_scan(jid, None)),
     ("Защита от deauth", lambda jid: _deauth_scan(jid, None)),
+    ("SNMP «public»", lambda jid: _snmp_scan(jid, None)),
+    ("Внешняя экспозиция", lambda jid: _exposure_scan(jid, None)),
     ("Изменения", lambda jid: _changes_scan(jid, None)),
     # NSE-only (no risk review) so it doesn't wipe the findings above.
     ("Уязвимости", lambda jid: _vuln_nse(jid, None)),
