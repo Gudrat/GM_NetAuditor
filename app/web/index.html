@@ -22,6 +22,9 @@
     </header>
 
     <main id="view"></main>
+    <!-- persistent report frame: loaded once, kept alive so re-opening the
+         «Отчёт» tab is instant; refreshed only after a scan -->
+    <iframe id="reportHost" class="report-frame" title="Отчёт NetAuditor"></iframe>
 
     <nav class="tabbar" id="tabbar"></nav>
   </div>

@@ -253,6 +253,8 @@ async function finishScan() {
   state.scanning = false; state.currentJob = null;
   state.afterRoute = null; state.afterType = null;
   await refreshData(); _dataSig = dataSig(); setStatus();
+  _reportStale = true;                  // findings/score changed → refresh the report
+  if (state.tab === "report") showReport();
   if (fin && fin.status === "error") toast("Ошибка: " + (fin.summary || ""));
   else if (fin && fin.status === "cancelled") toast("Сканирование остановлено");
   if (after != null || type) {         // this client started the scan → route
@@ -296,7 +298,7 @@ function renderView() {
   else if (tab === "devices") v.innerHTML = viewDevices();
   else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
-  else if (tab === "report") v.innerHTML = viewReport();
+  else if (tab === "report") v.innerHTML = "";  // report is the persistent #reportHost frame
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
@@ -305,13 +307,32 @@ function renderView() {
   wire();
 }
 
+let _reportLoaded = false, _reportStale = false;
+// Load the report once and keep the frame alive; reload only when data changed
+// (after a scan or a clear), so re-opening the «Отчёт» tab is instant.
+function showReport() {
+  const host = $("#reportHost");
+  if (!host) return;
+  if (!_reportLoaded || _reportStale) {
+    host.src = "/api/report"; _reportLoaded = true; _reportStale = false;
+  }
+}
+
 function show(tab) {
   state.tab = tab;
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
-  $("#view").classList.toggle("flush", tab === "report");  // report fills the view
+  const host = $("#reportHost"), view = $("#view");
+  if (tab === "report") {              // persistent frame, not rebuilt in #view
+    showReport();
+    if (host) host.classList.add("show");
+    if (view) view.style.display = "none";
+    return;
+  }
+  if (host) host.classList.remove("show");
+  if (view) view.style.display = "";
   renderView();
-  $("#view").scrollTop = 0;
+  if (view) view.scrollTop = 0;
 }
 
 // Re-render the current view in place, preserving scroll — for live updates
@@ -457,12 +478,6 @@ function scoreCard() {
     </div>
     ${sparkline(sc.history)}
   </div>`;
-}
-
-function viewReport() {
-  // Full-bleed embed of the self-contained report page: fills the view like the
-  // standalone page did, but keeps the bottom nav (so no «back» button needed).
-  return `<iframe src="/api/report" class="report-frame" title="Отчёт NetAuditor"></iframe>`;
 }
 
 function viewDevices() {
@@ -759,6 +774,7 @@ async function clearModuleHistory(cat) {
     toast("История очищена");
   } catch { toast("Не удалось очистить"); }
   await refreshData();
+  _reportStale = true;
   if (state.tab === "module") show("module");
 }
 
@@ -770,6 +786,7 @@ async function clearDevices() {
     toast("Список очищен");
   } catch { toast("Не удалось очистить"); }
   await refreshData();
+  _reportStale = true;
   if (state.tab === "devices") show("devices");
 }
 
