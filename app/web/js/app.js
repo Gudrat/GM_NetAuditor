@@ -189,7 +189,7 @@ async function refreshScanData() {
 function updateProgress(job) {
   const fill = $("#pfill"), lbl = $("#plbl");
   if (fill) fill.style.width = (job.progress || 0) + "%";
-  if (lbl) lbl.textContent = (job.step || "") + (job.summary ? " · " + job.summary : "");
+  if (lbl) lbl.textContent = (job.phase ? job.phase + " · " : "") + (job.step || "") + (job.summary ? " · " + job.summary : "");
 }
 
 // Poll the shared scan state; adopt a scan started on any client, stream its

@@ -254,7 +254,11 @@ def _job_full_all(jid: str, target: str | None) -> None:
     """«Полное сканирование»: network discovery + risk review, then every safe
     module in sequence. Device inventory and findings were wiped by the caller."""
     subnet = target or netinfo.guess_subnet()
-    _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=2)
+    # `phase` is a separate field the per-module scans never overwrite (they set
+    # only `step`), so the UI can always show "3/10 · WPS" even while a module
+    # updates its own step — the device never looks frozen on one long module.
+    _set(jid, phase="Подготовка", step=f"Обнаружение устройств в {subnet}…",
+         progress=2)
     hosts = _discover(subnet, jid)
     _set(jid, step="Сканирование портов…", progress=12)
     _scan_ports(jid, None)
@@ -265,14 +269,15 @@ def _job_full_all(jid: str, target: str | None) -> None:
     total = len(_FULL_MODULES)
     for i, (label, fn) in enumerate(_FULL_MODULES):
         _check_cancel()
-        _set(jid, step=f"{label}…", progress=25 + int(70 * i / total))
+        _set(jid, phase=f"{i + 1}/{total} · {label}", step=f"{label}…",
+             summary="", progress=25 + int(70 * i / total))
         try:
             fn(jid)
         except _Cancelled:
             raise
         except Exception as e:  # noqa: BLE001 - one module must not abort the rest
             log.log(f"Полное сканирование: «{label}» — ошибка: {e}", "скан")
-    _set(jid, step="Готово", progress=97,
+    _set(jid, phase="", step="Готово", progress=97,
          summary=f"Полное сканирование: устройств {len(hosts)}")
 
 
