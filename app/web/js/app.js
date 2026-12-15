@@ -241,6 +241,7 @@ async function syncActive() {
       state.currentJob = job.id;
       if (!state.scanning) {           // a scan just appeared (maybe elsewhere)
         state.scanning = true; setStatus();
+        if (state.tab === "report") show("dashboard");  // leave the now-locked report
         if (isScanTab() && !isInteracting()) liveRerender();
       } else if (_tickN % 2 === 0) {   // stream results in (~every 2s)
         const changed = await refreshScanData();
@@ -281,6 +282,10 @@ async function finishScan() {
 }
 
 function setStatus(forced) {
+  // The report is built from findings that a scan rewrites (risk review wipes
+  // them mid-run), so lock the «Отчёт» tab while scanning and free it after.
+  const rt = document.querySelector('#tabbar .tab[data-tab="report"]');
+  if (rt) rt.classList.toggle("disabled", !!state.scanning);
   const dot = $("#statusDot"), txt = $("#statusText");
   if (forced === "err") { dot.className = "dot err"; txt.textContent = "нет связи с прибором"; return; }
   if (state.scanning) { dot.className = "dot scan"; txt.textContent = "сканирование…"; return; }
@@ -332,6 +337,7 @@ function showReport() {
 }
 
 function show(tab) {
+  if (tab === "report" && state.scanning) { toast("Отчёт будет доступен после сканирования"); return; }
   state.tab = tab;
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
@@ -1291,7 +1297,9 @@ async function startScan(type, after) {
   state.afterType = type;
   // Stay on the current screen and show the scanning state in place — don't
   // yank the user to the dashboard. They can navigate via the bottom nav.
-  state.scanning = true; setStatus(); liveRerender();
+  state.scanning = true; setStatus();
+  if (state.tab === "report") show("dashboard");  // report is locked during a scan
+  liveRerender();
   try {
     const { job_id, busy } = await api("/api/scan", {
       method: "POST", headers: { "Content-Type": "application/json" },
