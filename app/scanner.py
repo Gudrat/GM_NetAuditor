@@ -10,6 +10,7 @@ persisted to the SQLite database.
 
 import base64
 import hashlib
+import http.client
 import http.cookiejar
 import ipaddress
 import json
@@ -1623,6 +1624,21 @@ _ROUTER_PORT_RULES = {
 }
 
 
+def _http_redirects_to_https(ip: str, timeout: float = 4.0) -> bool:
+    """True if the device's plain-HTTP port (80) only redirects to HTTPS, so the
+    admin panel isn't actually served unencrypted (common on routers with
+    «Local Management via HTTPS» on — port 80 stays open just for the redirect)."""
+    try:
+        c = http.client.HTTPConnection(ip, 80, timeout=timeout)
+        c.request("GET", "/")
+        r = c.getresponse()                       # http.client never auto-follows
+        loc = (r.getheader("Location") or "").lower()
+        c.close()
+        return r.status in (301, 302, 303, 307, 308) and loc.startswith("https")
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def _router_check(jid: str, target: str | None = None) -> int:
     gw = target or netinfo.guess_gateway()
     db.clear_findings("Роутер")
@@ -1645,6 +1661,8 @@ def _router_check(jid: str, target: str | None = None) -> int:
     seen = {s["port"] for s in services}
     for port, (sev, title, detail, rec) in _ROUTER_PORT_RULES.items():
         if port in seen:
+            if port == 80 and _http_redirects_to_https(gw):
+                continue  # port 80 only redirects to HTTPS — panel isn't on plain HTTP
             db.add_finding(gw, sev, "Роутер", f"{title} — порт {port}", detail, rec)
             found += 1
 
