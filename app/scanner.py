@@ -156,6 +156,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "wifi":
             n = _wifi_scan(jid, target)
             _set(jid, summary=f"Wi-Fi: проверок {n}")
+        elif jtype == "wps":
+            n = _wps_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"WPS: проверок {n}")
         elif jtype == "deauth":
             n = _deauth_scan(jid, target)
             _set(jid, summary=f"Защита от deauth: проверок {n}")
@@ -2034,6 +2037,138 @@ def _conn_security(iface: str) -> dict:
             except (ValueError, IndexError):
                 out["pmf"] = None
     return out
+
+
+# ---- WPS on Wi-Fi ----------------------------------------------------------
+# WPS (Wi-Fi Protected Setup) with a PIN method is one of the oldest reliable
+# ways to break into WPA2: the 8-digit PIN is brute-forced in hours regardless
+# of how strong the Wi-Fi password is. We only READ beacons from the cached
+# NetworkManager scan (no new scan fighting the radio, no transmission) and
+# parse the WPS information element. Passive and own-network only.
+
+# PIN-based config methods (brute-forceable): Label | Display | Keypad.
+# PushButton (0x0080) is interactive and far less risky.
+_WPS_PIN_METHODS = 0x0004 | 0x0008 | 0x0100
+
+
+def _parse_wps_scan(dump: str) -> list[dict]:
+    """One entry per BSS from `iw scan dump`: bssid, ssid, wps(bool),
+    configured(bool|None), methods(int|None), associated(bool)."""
+    out: list[dict] = []
+    cur: dict | None = None
+    in_wps = False
+    for raw in dump.splitlines():
+        if raw.startswith("BSS "):
+            if cur:
+                out.append(cur)
+            b = raw[4:].split("(")[0].strip().lower()
+            cur = {"bssid": b, "ssid": "", "wps": False, "configured": None,
+                   "methods": None, "associated": "associated" in raw.lower()}
+            in_wps = False
+            continue
+        if cur is None:
+            continue
+        s = raw.strip()
+        if s.startswith("SSID:"):
+            cur["ssid"] = s.split(":", 1)[1].strip()
+        elif "WPS:" in raw:
+            cur["wps"] = True
+            in_wps = True
+        elif in_wps and "Wi-Fi Protected Setup State:" in s:
+            cur["configured"] = "Configured" in s
+        elif in_wps and "Config methods:" in s:
+            try:
+                cur["methods"] = int(s.split(":", 1)[1].strip().split()[0], 16)
+            except (ValueError, IndexError):
+                pass
+        elif in_wps and s and not s.startswith("*"):
+            in_wps = False  # left the WPS information element
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _wps_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("WPS")
+    log.log("Проверка WPS: читаю WPS-признак из эфира (пассивно)", "wps")
+    if not IW:
+        db.add_finding(
+            None, "info", "WPS", "Проверка WPS недоступна",
+            "На приборе не найдена утилита iw, поэтому прочитать признак WPS из "
+            "эфира нельзя.",
+            "Установите пакет iw (sudo apt install iw).")
+        return 1
+    iface = _wifi_iface()
+    _set(jid, step="Обновляю список сетей…", progress=25)
+    if NMCLI:
+        try:
+            subprocess.run([NMCLI, "dev", "wifi", "rescan"],
+                           capture_output=True, timeout=30)
+            time.sleep(1.5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _check_cancel()
+    _set(jid, step="Читаю эфир…", progress=55)
+    bssid, ssid = _current_ap(iface)
+    entries = _parse_wps_scan(_iw(["dev", iface, "scan", "dump"]))
+    _set(jid, step="Анализ WPS…", progress=85)
+
+    def is_ours(e: dict) -> bool:
+        return (bool(ssid) and e["ssid"] == ssid) or \
+               (bool(bssid) and e["bssid"] == bssid) or e["associated"]
+
+    ours = [e for e in entries if is_ours(e)]
+    our_wps = [e for e in ours if e["wps"]]
+    n = 0
+
+    if not ours:
+        db.add_finding(
+            None, "info", "WPS", "Не удалось определить вашу сеть",
+            "Прибор не связан с Wi-Fi или сеть не попала в последний скан эфира, "
+            "поэтому проверить WPS именно вашей сети не удалось.",
+            "Запустите проверку, когда прибор подключён к вашему Wi-Fi.")
+        n += 1
+    elif our_wps:
+        pin = any((e["methods"] or 0) & _WPS_PIN_METHODS for e in our_wps)
+        name = ssid or (our_wps[0]["ssid"] or "ваша сеть")
+        if pin:
+            db.add_finding(
+                None, "high", "WPS", "WPS с PIN включён на вашей сети",
+                f"На сети «{name}» включён WPS с PIN-методом. 8-значный PIN "
+                "подбирается за несколько часов, и тогда пароль Wi-Fi "
+                "становится известен независимо от его сложности.",
+                "Отключите WPS в настройках роутера (раздел Wi-Fi / WPS). Если "
+                "нужен быстрый коннект — оставьте только кнопку WPS (PBC), но "
+                "лучше выключить полностью.")
+        else:
+            db.add_finding(
+                None, "medium", "WPS", "WPS включён на вашей сети",
+                f"На сети «{name}» включён WPS (режим кнопки). Это слабее, чем "
+                "PIN, но всё равно расширяет поверхность атаки.",
+                "Если постоянно не пользуетесь кнопкой подключения — отключите "
+                "WPS в настройках роутера.")
+        n += 1
+    else:
+        db.add_finding(
+            None, "info", "WPS", "WPS выключен на вашей сети — хорошо",
+            f"На сети «{ssid or 'вашей'}» WPS не обнаружен в эфире. Это верная "
+            "настройка: исключён подбор WPS-PIN.",
+            "Оставьте WPS выключенным.")
+        n += 1
+
+    neigh = [e for e in entries if e["wps"] and not is_ours(e)]
+    if neigh:
+        db.add_finding(
+            None, "info", "WPS", f"WPS включён у соседних сетей: {len(neigh)}",
+            "Рядом видно сети с включённым WPS. Это не ваша проблема, но полезно "
+            "знать, что соседние точки уязвимы к подбору WPS-PIN.",
+            "На всякий случай убедитесь, что к вашим устройствам нет доступа из "
+            "этих сетей.")
+        n += 1
+
+    _set(jid, summary=("WPS: включён на вашей сети" if our_wps
+                       else "WPS: на вашей сети выключен"))
+    return n
 
 
 def _deauth_scan(jid: str, target: str | None = None) -> int:
