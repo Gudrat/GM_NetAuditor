@@ -548,8 +548,10 @@ function viewPorts() {
       <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
       <div class="section-title" style="margin:0">${I.ports}<span>Порты и сервисы${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
     </div>
-    <button class="hero" id="portScan" ${scanning ? "disabled" : ""} style="margin:12px 0 8px"><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
-    <button class="btn-sec" id="deepScan" ${scanning ? "disabled" : ""} style="margin:0 0 12px"><span class="ic">${I.radar}</span><span>Глубокий анализ (все порты)</span></button>
+    <div class="mod-actions">
+      <button class="hero" id="portScan" ${scanning ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
+      <button class="btn-sec" id="deepScan" ${scanning ? "disabled" : ""}><span class="ic">${I.radar}</span><span>Глубокий анализ</span></button>
+    </div>
     ${cards}
   </div>`;
 }
