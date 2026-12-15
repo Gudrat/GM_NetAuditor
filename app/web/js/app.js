@@ -52,13 +52,11 @@ const MODULES = [
   { key: "risky", title: "Опасные сервисы", sub: "Telnet, FTP, SMB, NetBIOS, RDP, UPnP, RTSP", accent: "var(--orange)", icon: "alert", scan: "full", cat: "Опасный сервис" },
   { key: "changes", title: "Изменения", sub: "Новые хосты/порты", accent: "var(--green)", icon: "diff", scan: "changes", cat: "Изменение" },
   { key: "router", title: "Роутер", sub: "Гигиена шлюза", accent: "var(--cyan)", icon: "router", scan: "router", cat: "Роутер" },
-  { key: "wifi", title: "Wi-Fi", sub: "Безопасность эфира", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi" },
-  { key: "wps", title: "WPS на Wi-Fi", sub: "Подбор WPS-PIN", accent: "var(--pink)", icon: "lock", scan: "wps", cat: "WPS" },
+  { key: "wifi", title: "Wi-Fi", sub: "Эфир, WPS и защита от атак", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi", cats: ["Wi-Fi", "WPS", "Deauth"] },
   { key: "shares", title: "Сетевые папки", sub: "Открытый доступ без пароля", accent: "var(--violet)", icon: "folderusers", scan: "shares", cat: "Папки" },
   { key: "cameras", title: "Открытые камеры", sub: "Видео без пароля (RTSP/снимки)", accent: "var(--red)", icon: "cctv", scan: "cameras", cat: "Камеры" },
   { key: "dns", title: "DNS-гигиена", sub: "Доверие, DNSSEC, шифрование", accent: "var(--cyan)", icon: "globe", scan: "dns", cat: "DNS" },
   { key: "exposure", title: "Внешняя экспозиция", sub: "Что видно из интернета", accent: "var(--orange)", icon: "globecheck", scan: "exposure", cat: "Экспозиция", warn: "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?" },
-  { key: "deauth", title: "Защита от deauth", sub: "WPA3/PMF и перехват атак", accent: "var(--cyan)", icon: "shield", scan: "deauth", cat: "Deauth" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
   { key: "snmp", title: "SNMP «public»", sub: "Открытый доступ к настройкам устройств", accent: "var(--orange)", icon: "folderkey", scan: "snmp", cat: "SNMP" },
   { key: "printers", title: "Сетевые принтеры", sub: "Печать без пароля (9100/LPD/IPP)", accent: "var(--violet)", icon: "printer", scan: "printers", cat: "Принтеры" },
@@ -387,7 +385,7 @@ function patchDashboard() {
     const m = hit && MODULES.find((x) => x.key === hit.dataset.mod);
     if (!m) return;
     const n = m.go ? (m.key === "devices" ? state.hosts.length : state.services.length)
-                   : (m.cat ? state.findings.filter((f) => f.category === m.cat).length : 0);
+                   : modFindings(m).length;
     const badge = row.querySelector(".row-badge");
     if (n && badge) badge.textContent = n;
     else if ((n && !badge) || (!n && badge)) ok = false;  // structure changed → full rerender
@@ -406,13 +404,18 @@ function isInteracting() {
 // One module tile for the dashboard list. Only the left plate (.row-hit) is a
 // tap target — the rest of the row is inert so a finger can scroll the list
 // without triggering a module.
+// A tile may own several finding categories (the merged Wi-Fi tile covers
+// Wi-Fi, WPS and Deauth); modFindings returns the findings across all of them.
+function modCats(m) { return m.cats || (m.cat ? [m.cat] : []); }
+function modFindings(m) { const cs = modCats(m); return state.findings.filter((f) => cs.includes(f.category)); }
+
 function moduleRow(m) {
   let badge = "";
   if (m.go) {
     const n = m.key === "devices" ? state.hosts.length : state.services.length;
     if (n) badge = `<span class="row-badge">${n}</span>`;
-  } else if (m.cat) {
-    const n = state.findings.filter((f) => f.category === m.cat).length;
+  } else if (modCats(m).length) {
+    const n = modFindings(m).length;
     if (n) badge = `<span class="row-badge">${n}</span>`;
   }
   return `<div class="row" style="--accent:${m.accent}">
@@ -782,12 +785,14 @@ function viewFindings() {
 
 function openModule(key) { state.module = key; show("module"); }
 
-async function clearModuleHistory(cat) {
+async function clearModuleHistory(cats) {
+  const list = Array.isArray(cats) ? cats : [cats];
   try {
-    await api("/api/findings/clear", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: cat }),
-    });
+    for (const c of list)
+      await api("/api/findings/clear", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: c }),
+      });
     toast("История очищена");
   } catch { toast("Не удалось очистить"); }
   await refreshData();
@@ -894,7 +899,7 @@ function speedPanel() {
 function viewModule(key) {
   const m = MODULES.find((x) => x.key === key);
   if (!m) return viewDashboard();
-  const items = state.findings.filter((f) => f.category === m.cat);
+  const items = modFindings(m);
   const scanning = state.scanning;
   const btn = scanning
     ? `<span class="ic">${I.radar}</span><span>Идёт сканирование…</span>`
@@ -1157,8 +1162,8 @@ function wire() {
   const mclr = $("#modClear"); if (mclr) mclr.addEventListener("click", () => {
     if (state.scanning) return;
     const m = MODULES.find((x) => x.key === state.module);
-    if (!m || !m.cat) return;
-    confirmRun("Очистить историю", `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`, () => clearModuleHistory(m.cat), "Очистить");
+    if (!m || !modCats(m).length) return;
+    confirmRun("Очистить историю", `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`, () => clearModuleHistory(modCats(m)), "Очистить");
   });
 
   // stop button (shown during scanning)

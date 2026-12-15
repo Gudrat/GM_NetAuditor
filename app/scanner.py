@@ -186,11 +186,14 @@ def _run_job(jid: str) -> None:
             n = _router_check(jid, target)
             _set(jid, summary=f"Проверок роутера: {n}")
         elif jtype == "wifi":
+            # Merged Wi-Fi module: radio security + WPS + deauth protection, each
+            # writing its own finding category (Wi-Fi/WPS/Deauth) shown together.
             n = _wifi_scan(jid, target)
+            _check_cancel()
+            n += _wps_scan(jid, target)
+            _check_cancel()
+            n += _deauth_scan(jid, target)
             _set(jid, summary=f"Wi-Fi: проверок {n}")
-        elif jtype == "wps":
-            n = _wps_scan(jid, target)
-            _set(jid, summary=get_job(jid).get("summary") or f"WPS: проверок {n}")
         elif jtype == "shares":
             n = _shares_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"Папки: проверок {n}")
@@ -203,9 +206,6 @@ def _run_job(jid: str) -> None:
         elif jtype == "exposure":
             n = _exposure_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"Экспозиция: проверок {n}")
-        elif jtype == "deauth":
-            n = _deauth_scan(jid, target)
-            _set(jid, summary=f"Защита от deauth: проверок {n}")
         elif jtype == "mitm":
             n = _mitm_scan(jid, target)
             _set(jid, summary=f"Защита от MITM: проверок {n}")
