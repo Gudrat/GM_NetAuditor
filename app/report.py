@@ -133,7 +133,7 @@ def build_html() -> str:
     .bar {{ display: none; }} }}
 </style></head><body>
 <div class="bar">
-  <a class="primary" href="/index.html">← Назад к прибору</a>
+  <a class="primary" href="/index.html" target="_top">← Назад к прибору</a>
   <button onclick="window.print()">Печать / Сохранить в PDF</button>
   <button id="usbSaveBtn" disabled>Сохранить на флешку</button>
   <span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>

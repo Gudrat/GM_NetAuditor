@@ -61,7 +61,7 @@ const MODULES = [
 const TABS = [
   { key: "dashboard", title: "Обзор", icon: "radar" },
   { key: "devices", title: "Устройства", icon: "devices" },
-  { key: "findings", title: "Находки", icon: "alert" },
+  { key: "report", title: "Отчёт", icon: "filetext" },
   { key: "settings", title: "Настройки", icon: "gear" },
   { key: "about", title: "Прибор", icon: "info" },
 ];
@@ -296,6 +296,7 @@ function renderView() {
   else if (tab === "devices") v.innerHTML = viewDevices();
   else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
+  else if (tab === "report") v.innerHTML = viewReport();
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
@@ -454,7 +455,14 @@ function scoreCard() {
       </div>
     </div>
     ${sparkline(sc.history)}
-    <button class="btn-sec sc-report" id="reportBtn"><span class="ic">${I.filetext}</span>Экспорт отчёта</button>
+  </div>`;
+}
+
+function viewReport() {
+  // The report page is self-contained (its own print / save-to-USB / back
+  // controls); we just embed it so the bottom nav stays visible.
+  return `<div class="wrap">
+    <iframe src="/api/report" class="report-frame" title="Отчёт NetAuditor"></iframe>
   </div>`;
 }
 
@@ -1065,11 +1073,6 @@ function wire() {
     fullIcon.addEventListener("click", runFull);
     fullIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); runFull(); } });
   }
-  const rep = $("#reportBtn");
-  if (rep) rep.addEventListener("click", () => {
-    const w = window.open("/api/report", "_blank");
-    if (!w) { toast("Отчёт открыт в этой вкладке"); location.href = "/api/report"; }
-  });
   document.querySelectorAll(".row-hit").forEach((t) => t.addEventListener("click", () => {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;

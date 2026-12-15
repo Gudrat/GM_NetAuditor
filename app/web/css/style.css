@@ -137,7 +137,7 @@ main {
   border-radius: 7px; padding: 2px 9px;
 }
 .spark { width: 100%; height: 42px; display: block; }
-.sc-report { flex: none; width: 100%; padding: 12px; font-size: 15px; }
+.report-frame { width: 100%; height: 78vh; border: 0; border-radius: 14px; background: #fff; }
 
 /* ---- internet speed panel (gauges + bars + trend) ---- */
 .spd-panel {
