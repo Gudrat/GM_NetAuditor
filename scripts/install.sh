@@ -71,6 +71,23 @@ if grep -q 'mouseEmulation="yes"' "$RC"; then
 fi
 chown -R "$RUN_USER":"$RUN_USER" "$(dirname "$RC")"
 
+# --- SSH hardening: drop legacy SHA-1 / 64-bit MAC algorithms ---------------
+# Stock sshd still offers hmac-sha1* and umac-64* MACs, which security audits
+# flag as outdated. Keep only strong AEAD/ETM MACs. Ciphers, key exchange and
+# host keys are already modern on current Raspberry Pi OS, so only MACs need it.
+echo ">> Hardening sshd (removing SHA-1 MACs)…"
+cat > /etc/ssh/sshd_config.d/99-hardening.conf <<'EOF'
+# NetAuditor: drop legacy SHA-1 and 64-bit MACs; keep strong AEAD/ETM MACs.
+MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256,hmac-sha2-512,umac-128@openssh.com
+EOF
+if sshd -t 2>/dev/null; then
+  # reload (not restart) so an in-progress SSH session isn't dropped
+  systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+else
+  echo "   sshd config check failed — reverting SSH hardening" >&2
+  rm -f /etc/ssh/sshd_config.d/99-hardening.conf
+fi
+
 # --- trim background services for speed/RAM (512 MB Pi) ---------------------
 # This device is a single-purpose appliance, so a lot of the stock Raspberry
 # Pi OS background stack is dead weight. Disabling it speeds boot and frees
