@@ -19,6 +19,7 @@ import secrets
 import shutil
 import socket
 import ssl
+import struct
 import subprocess
 import threading
 import time
@@ -219,6 +220,15 @@ def _run_job(jid: str) -> None:
         elif jtype == "speed":
             n = _speed_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or "Тест скорости завершён")
+        elif jtype == "iot":
+            n = _mqtt_adb_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"MQTT/ADB: находок {n}")
+        elif jtype == "deep_ports":
+            n = _deep_ports_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"Глубокий скан: хостов {n}")
+        elif jtype == "udp_scan":
+            n = _udp_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"UDP-скан: открыто {n}")
         else:
             raise ValueError(f"Неизвестный тип анализа: {jtype}")
         _set(jid, status="done", step="Готово")
@@ -282,6 +292,7 @@ _FULL_MODULES = [
     ("Сетевые принтеры", lambda jid: _printers_scan(jid, None)),
     ("Открытые камеры", lambda jid: _cameras_scan(jid, None)),
     ("Защита от deauth", lambda jid: _deauth_scan(jid, None)),
+    ("IoT: MQTT/ADB", lambda jid: _mqtt_adb_scan(jid, None)),
     ("SNMP «public»", lambda jid: _snmp_scan(jid, None)),
     ("Внешняя экспозиция", lambda jid: _exposure_scan(jid, None)),
     # NSE-only (no risk review) so it doesn't wipe the findings above.
@@ -652,6 +663,43 @@ def _nmap_ports_fast(ip: str) -> list[dict]:
     return out
 
 
+def _nmap_services_deep(ip: str) -> list[dict]:
+    # Full TCP range (-p-): catches backdoors/admin panels on odd ports the
+    # top-100 scan misses. version-intensity 0 still names standard ports without
+    # the slow full probe battery; longer host cap than the top-100 scan.
+    xml = _nmap(["-p-", "-sV", "--version-intensity", "0", "-T4",
+                 "--max-retries", "1", "--host-timeout", "300s", "-oX", "-", ip])
+    out = []
+    for host in _parse_hosts(xml):
+        out.extend(host.get("services", []))
+    return out
+
+
+def _deep_ports_scan(jid: str, target: str | None = None) -> int:
+    """Manual full-range TCP port scan on known hosts, then re-classify and
+    re-run the risk review so any hidden dangerous port is flagged at once.
+    Slow (all 65535 ports/host), so it's opt-in only — not in the full chain."""
+    targets = [target] if target else [h["ip"] for h in db.list_hosts()]
+    total = max(len(targets), 1)
+    for i, ip in enumerate(targets):
+        if not ip:
+            continue
+        _check_cancel()
+        _set(jid, step=f"Глубокий скан портов: {ip}", progress=int(90 * (i + 1) / total))
+        services = _nmap_services_deep(ip) if NMAP else _mock_services(ip)
+        for s in services:
+            db.upsert_service(ip, s["port"], s.get("proto", "tcp"),
+                              s.get("name"), s.get("product"), s.get("version"))
+        db.prune_services(ip, [s["port"] for s in services])
+        ports_open = ", ".join(str(p) for p in sorted(s["port"] for s in services))
+        log.log(f"{ip}: глубокий скан — порты [{ports_open}]" if services
+                else f"{ip}: глубокий скан — открытых портов нет", "порты")
+    _classify_hosts()
+    _risk_review()  # re-evaluate dangerous services over the full port set
+    _set(jid, progress=100, summary=f"Глубокий скан портов: хостов {total}")
+    return total
+
+
 def _mock_services(ip: str) -> list[dict]:
     time.sleep(0.4)
     last = int(ip.rsplit(".", 1)[-1])
@@ -666,6 +714,157 @@ def _mock_services(ip: str) -> list[dict]:
     items = catalog.get(last, [(80, "http", "")])
     return [{"port": p, "proto": "tcp", "name": n, "product": prod, "version": ""}
             for p, n, prod in items]
+
+
+# ---- IoT exposure: MQTT broker + ADB debug bridge -------------------------
+# These TCP ports aren't in the top-100 port scan, so probe them directly with
+# a minimal protocol handshake. Detection only — we never send device commands.
+
+_IOT_CONNECT = 1.5  # socket connect timeout (s)
+_IOT_READ = 2.5     # response read timeout (s)
+
+
+def _probe_mqtt(ip: str, port: int, tls: bool) -> str | None:
+    """'anon' if the MQTT broker accepts an anonymous CONNECT, 'auth' if it
+    answers but refuses, None if nothing MQTT is listening."""
+    # MQTT 3.1.1 CONNECT: clean session, no credentials, client id "netauditor".
+    payload = b"\x00\x04MQTT\x04\x02\x00\x3c\x00\nnetauditor"
+    pkt = b"\x10" + bytes([len(payload)]) + payload
+    try:
+        sock = socket.create_connection((ip, port), _IOT_CONNECT)
+    except OSError:
+        return None
+    try:
+        if tls:
+            sock = ssl._create_unverified_context().wrap_socket(sock, server_hostname=ip)
+        sock.settimeout(_IOT_READ)
+        sock.sendall(pkt)
+        resp = sock.recv(8)
+    except OSError:
+        return None
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    # CONNACK: byte0 0x20, byte3 = return/reason code (0 = accepted). Works for
+    # both MQTT 3.1.1 and 5.0 (5.0 adds properties after, but byte3 still holds).
+    if len(resp) >= 4 and resp[0] == 0x20:
+        return "anon" if resp[3] == 0 else "auth"
+    return None
+
+
+def _probe_adb(ip: str, port: int = 5555) -> str | None:
+    """'open' if an ADB daemon on 5555 accepts us (CNXN), 'auth' if it requires
+    key pairing (AUTH), None otherwise."""
+    data = b"host::\x00"
+    # ADB A_CNXN: version, maxdata, payload len, payload checksum (byte sum),
+    # magic (command XOR 0xffffffff), all little-endian.
+    hdr = struct.pack("<6I", 0x4e584e43, 0x01000000, 0x00100000,
+                      len(data), sum(data) & 0xffffffff, 0x4e584e43 ^ 0xffffffff)
+    try:
+        sock = socket.create_connection((ip, port), _IOT_CONNECT)
+    except OSError:
+        return None
+    try:
+        sock.settimeout(_IOT_READ)
+        sock.sendall(hdr + data)
+        resp = sock.recv(24)
+    except OSError:
+        return None
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    if len(resp) >= 4:
+        cmd = struct.unpack("<I", resp[:4])[0]
+        if cmd == 0x4e584e43:  # CNXN — device accepted the connection
+            return "open"
+        if cmd == 0x48545541:  # AUTH — device wants key pairing
+            return "auth"
+    return None
+
+
+def _mqtt_adb_scan(jid: str, target: str | None = None) -> int:
+    """Check every host for an exposed MQTT broker (1883/8883) or ADB debug
+    bridge (5555) — both give an attacker control of IoT/Android devices."""
+    db.clear_findings("IoT")
+    targets = [target] if target else [h["ip"] for h in db.list_hosts()]
+    total = max(len(targets), 1)
+    found = 0
+    for i, ip in enumerate(targets):
+        if not ip:
+            continue
+        _check_cancel()
+        _set(jid, step=f"MQTT/ADB: {ip}", progress=int(95 * (i + 1) / total))
+        mq = _probe_mqtt(ip, 1883, False) or _probe_mqtt(ip, 8883, True)
+        if mq == "anon":
+            found += 1
+            db.add_finding(ip, "high", "IoT", "MQTT-брокер без пароля",
+                "К брокеру MQTT можно подключиться без логина и пароля — любой в сети "
+                "способен читать данные и слать команды устройствам умного дома.",
+                "Включите аутентификацию и ACL на брокере; не пробрасывайте порт наружу.")
+        elif mq == "auth":
+            found += 1
+            db.add_finding(ip, "info", "IoT", "Открыт MQTT-брокер",
+                "Найден брокер MQTT; подключение требует логин/пароль — это нормально.",
+                "Убедитесь, что порт 1883/8883 не доступен из интернета.")
+        adb = _probe_adb(ip)
+        if adb == "open":
+            found += 1
+            db.add_finding(ip, "high", "IoT", "Открыт ADB (отладка Android)",
+                "Порт 5555 принимает подключение по ADB без подтверждения — это полный "
+                "удалённый доступ к устройству (shell, установка приложений).",
+                "Отключите «Отладку по сети» / ADB over TCP на устройстве.")
+        elif adb == "auth":
+            found += 1
+            db.add_finding(ip, "medium", "IoT", "Доступен ADB (требует сопряжения)",
+                "Порт 5555 отвечает по протоколу ADB, но запрашивает сопряжение ключом.",
+                "Отключите ADB over TCP, если им не пользуетесь.")
+    _set(jid, summary=f"MQTT/ADB: проверено {total}, найдено {found}")
+    log.log(f"MQTT/ADB: проверено {total}, найдено {found}", "iot")
+    return found
+
+
+# ---- targeted UDP scan (manual) -------------------------------------------
+
+_UDP_PORTS = "53,67,68,161,1900"
+_UDP_NAMES = {53: "DNS", 67: "DHCP-сервер", 68: "DHCP-клиент",
+              161: "SNMP", 1900: "UPnP/SSDP"}
+
+
+def _udp_scan(jid: str, target: str | None = None) -> int:
+    """Manual nmap -sU on key UDP ports (TCP scans miss these). Only ports that
+    actually reply (state 'open') are reported — 'open|filtered' (no answer) is
+    dropped by the parser, so no false alarms. Needs root (the service runs as root)."""
+    db.clear_findings("UDP")
+    if not NMAP:
+        _set(jid, summary="UDP-скан недоступен (нет nmap)")
+        return 0
+    targets = [target] if target else [h["ip"] for h in db.list_hosts()]
+    total = max(len(targets), 1)
+    found = 0
+    for i, ip in enumerate(targets):
+        if not ip:
+            continue
+        _check_cancel()
+        _set(jid, step=f"UDP-порты: {ip}", progress=int(95 * (i + 1) / total))
+        xml = _nmap(["-sU", "-p", _UDP_PORTS, "-T4", "--max-retries", "1",
+                     "--host-timeout", "120s", "-oX", "-", ip])
+        for host in _parse_hosts(xml):
+            for s in host.get("services", []):
+                if s.get("proto") != "udp":
+                    continue
+                found += 1
+                nm = _UDP_NAMES.get(s["port"], s.get("name") or "")
+                db.add_finding(ip, "info", "UDP",
+                    f"Открыт UDP-порт {s['port']} ({nm})",
+                    "Порт отвечает на запросы по UDP.",
+                    "Убедитесь, что служба нужна и не доступна из интернета.")
+                log.log(f"{ip}: открыт UDP {s['port']} ({nm})", "порты")
+    _set(jid, summary=f"UDP-скан: проверено {total}, открыто {found}")
+    return found
 
 
 # ---- vulnerability scan (NSE detection scripts) ----------------------------

@@ -10,10 +10,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import socket  # noqa: E402
+import struct  # noqa: E402
+import threading  # noqa: E402
+
 from app.scanner import (  # noqa: E402
     _parse_hosts, _parse_smb_shares, _valid_target, _parse_subnets,
     _snmp_get, _collect_octets, _ber_parse_len, _ber_tlv, _ber_int,
-    _SNMP_SYSDESCR,
+    _SNMP_SYSDESCR, _probe_mqtt, _probe_adb,
 )
 
 
@@ -97,6 +101,46 @@ def test_snmp_response_sysdescr_extracted():
     decoded = [o.decode() for o in octs]
     assert "public" in decoded                 # community echoed
     assert "Acme Switch v1.2" in decoded        # the model string we report
+
+
+def _one_shot_server(reply: bytes) -> int:
+    """Start a TCP server on an ephemeral port that sends `reply` once, then
+    closes. Returns the port. Used to test the MQTT/ADB probes without a device."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def serve():
+        try:
+            conn, _ = srv.accept()
+            conn.recv(64)          # read the probe packet
+            if reply:
+                conn.sendall(reply)
+            conn.close()
+        except OSError:
+            pass
+        finally:
+            srv.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return port
+
+
+def test_probe_mqtt_classifies_connack():
+    # CONNACK accepted (rc 0) → anonymous; refused (rc 5) → auth; nothing → None.
+    assert _probe_mqtt("127.0.0.1", _one_shot_server(b"\x20\x02\x00\x00"), False) == "anon"
+    assert _probe_mqtt("127.0.0.1", _one_shot_server(b"\x20\x02\x00\x05"), False) == "auth"
+    assert _probe_mqtt("127.0.0.1", _one_shot_server(b"garbage!"), False) is None
+
+
+def test_probe_adb_classifies_response():
+    cnxn = struct.pack("<6I", 0x4e584e43, 0x01000000, 0x00100000, 0, 0, 0x4e584e43 ^ 0xffffffff)
+    auth = struct.pack("<6I", 0x48545541, 0x01000000, 0x00100000, 0, 0, 0x48545541 ^ 0xffffffff)
+    assert _probe_adb("127.0.0.1", _one_shot_server(cnxn)) == "open"
+    assert _probe_adb("127.0.0.1", _one_shot_server(auth)) == "auth"
+    assert _probe_adb("127.0.0.1", _one_shot_server(b"\x00\x00\x00\x00")) is None
 
 
 def main():

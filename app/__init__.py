@@ -4,4 +4,4 @@ Pure standard-library backend (no Flask) so it stays light on a
 Raspberry Pi Zero 2 W and has zero install-time dependencies.
 """
 
-__version__ = "0.22.7"
+__version__ = "0.23.0"

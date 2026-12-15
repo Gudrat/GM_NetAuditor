@@ -55,10 +55,11 @@ const MODULES = [
   { key: "wifi", title: "Wi-Fi", sub: "Эфир, WPS и защита от атак", accent: "var(--sky)", icon: "wifi", scan: "wifi", cat: "Wi-Fi", cats: ["Wi-Fi", "WPS", "Deauth"] },
   { key: "shares", title: "Сетевые папки", sub: "Открытый доступ без пароля", accent: "var(--violet)", icon: "folderusers", scan: "shares", cat: "Папки" },
   { key: "cameras", title: "Открытые камеры", sub: "Видео без пароля (RTSP/снимки)", accent: "var(--red)", icon: "cctv", scan: "cameras", cat: "Камеры" },
-  { key: "dns", title: "DNS-гигиена", sub: "Доверие, DNSSEC, шифрование", accent: "var(--cyan)", icon: "globe", scan: "dns", cat: "DNS" },
+  { key: "dns", title: "DNS-гигиена", sub: "Доверие, DNSSEC, шифрование", accent: "var(--cyan)", icon: "globe", scan: "dns", cat: "DNS", cats: ["DNS", "UDP"] },
   { key: "exposure", title: "Внешняя экспозиция", sub: "Что видно из интернета", accent: "var(--orange)", icon: "globecheck", scan: "exposure", cat: "Экспозиция", warn: "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?" },
   { key: "mitm", title: "Защита от MITM", sub: "ARP-спуфинг, чужой DHCP, подмена DNS", accent: "var(--orange)", icon: "shieldalert", scan: "mitm", cat: "MITM" },
   { key: "snmp", title: "SNMP «public»", sub: "Открытый доступ к настройкам устройств", accent: "var(--orange)", icon: "folderkey", scan: "snmp", cat: "SNMP" },
+  { key: "iot", title: "IoT: MQTT/ADB", sub: "Открытый брокер MQTT и отладка ADB", accent: "var(--red)", icon: "bug", scan: "iot", cat: "IoT" },
   { key: "printers", title: "Сетевые принтеры", sub: "Печать без пароля (9100/LPD/IPP)", accent: "var(--violet)", icon: "printer", scan: "printers", cat: "Принтеры" },
   { key: "passwords", title: "Пароли", sub: "Заводские пароли", accent: "var(--pink)", icon: "key", scan: "passwords", cat: "Пароль", warn: "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?" },
   { key: "speed", title: "Скорость интернета", sub: "Пинг, загрузка, отдача", accent: "var(--green)", icon: "activity", scan: "speed", cat: "Скорость", warn: "Тест использует реальный трафик и обращается к внешнему серверу (Cloudflare) для измерения скорости. Запустить?" },
@@ -547,7 +548,8 @@ function viewPorts() {
       <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
       <div class="section-title" style="margin:0">${I.ports}<span>Порты и сервисы${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
     </div>
-    <button class="hero" id="portScan" ${scanning ? "disabled" : ""} style="margin:12px 0"><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
+    <button class="hero" id="portScan" ${scanning ? "disabled" : ""} style="margin:12px 0 8px"><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
+    <button class="btn-sec" id="deepScan" ${scanning ? "disabled" : ""} style="margin:0 0 12px"><span class="ic">${I.radar}</span><span>Глубокий анализ (все порты)</span></button>
     ${cards}
   </div>`;
 }
@@ -772,8 +774,8 @@ function findingCard(f) {
 
 // Findings grouped under a header per category, so each finding is tied to the
 // module it came from.
-const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "SNMP", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Устройство", "Папки", "Принтеры", "Камеры", "DNS", "Экспозиция", "Скорость", "Изменение"];
-const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "SNMP": "folderkey", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folderusers", "Принтеры": "printer", "Камеры": "cctv", "DNS": "globe", "Экспозиция": "globecheck", "Скорость": "activity", "Изменение": "diff" };
+const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "IoT", "SNMP", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Устройство", "Папки", "Принтеры", "Камеры", "DNS", "UDP", "Экспозиция", "Скорость", "Изменение"];
+const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "IoT": "bug", "SNMP": "folderkey", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folderusers", "Принтеры": "printer", "Камеры": "cctv", "DNS": "globe", "UDP": "globe", "Экспозиция": "globecheck", "Скорость": "activity", "Изменение": "diff" };
 
 function viewFindings() {
   if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
@@ -913,6 +915,9 @@ function viewModule(key) {
   const clearBtn = (items.length && !scanning)
     ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>Очистить историю</span></button>`
     : "";
+  const udpBtn = (key === "dns" && !scanning)
+    ? `<button class="btn-sec" id="udpScan"><span class="ic">${I.radar}</span><span>UDP-скан портов</span></button>`
+    : "";
   return `<div class="wrap">
     <div class="mod-top">
       <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
@@ -920,6 +925,7 @@ function viewModule(key) {
     </div>
     <div class="mod-actions">
       <button class="hero" id="modScan" ${scanning ? "disabled" : ""}>${btn}</button>
+      ${udpBtn}
       ${clearBtn}
     </div>
     ${body}
@@ -1141,6 +1147,12 @@ function wire() {
 
   // ports page scan button
   const ps = $("#portScan"); if (ps) ps.addEventListener("click", () => { if (state.scanning) return; startScan("ports", "ports"); });
+  const ds = $("#deepScan"); if (ds) ds.addEventListener("click", () => {
+    if (state.scanning) return;
+    confirmRun("Глубокий анализ портов",
+      "Проверит все 65535 TCP-портов на каждом устройстве — находит бэкдоры и админки на нестандартных портах. Идёт заметно дольше обычного скана и обновляет находки «Опасные сервисы». Запустить?",
+      () => startScan("deep_ports", "ports"), "Запустить");
+  });
 
   // device edit buttons (present only on the devices tab)
   document.querySelectorAll(".dev-edit").forEach((b) =>
@@ -1160,6 +1172,10 @@ function wire() {
     if (!m) return;
     if (m.warn) { confirmRun(m.title, m.warn, () => startScan(m.scan, "module")); return; }
     startScan(m.scan, "module");
+  });
+  const udp = $("#udpScan"); if (udp) udp.addEventListener("click", () => {
+    if (state.scanning) return;
+    startScan("udp_scan", "module");
   });
   const mclr = $("#modClear"); if (mclr) mclr.addEventListener("click", () => {
     if (state.scanning) return;
