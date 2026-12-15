@@ -742,6 +742,7 @@ def _parse_vuln(xml_text: str) -> int:
     except ET.ParseError:
         return 0
     added = 0
+    vendors = {h["ip"]: (h.get("vendor") or "") for h in db.list_hosts()}
     for host in root.findall("host"):
         ip = None
         for addr in host.findall("address"):
@@ -768,6 +769,13 @@ def _parse_vuln(xml_text: str) -> int:
                 continue
             sev, title, detail, rec = fnd
             where = f" — порт {portid}" if portid else ""
+            # TP-Link routers/APs keep SSH (22) only for the Tether app and don't
+            # let you change its SSH algorithms, so a weak-algo finding there is
+            # informational, not a fixable low-severity issue.
+            if portid == 22 and sid == "ssh2-enum-algos" and "tp-link" in vendors.get(ip, "").lower():
+                sev = "info"
+                detail += " Порт 22 на устройствах TP-Link зарезервирован для приложения Tether."
+                rec = "Действий не требуется: порт 22 обслуживает приложение TP-Link Tether, его настройки SSH изменить нельзя."
             db.add_finding(ip, sev, "Уязвимость", f"{title}{where}", detail, rec)
             added += 1
     return added
@@ -1991,11 +1999,17 @@ _RISK_RULES = {
             "Классический FTP передаёт данные без шифрования.",
             "Используйте SFTP/FTPS или отключите, если не нужен."),
     "microsoft-ds": ("medium", "Открыт SMB",
-                     "Файловый доступ SMB доступен по сети.",
-                     "Закройте доступ извне, отключите SMBv1, обновите ОС."),
+                     "Файловый доступ SMB доступен по сети. Для NAS/общих папок в "
+                     "локальной сети это ожидаемо; опасно, если порт виден из "
+                     "интернета или включён старый SMBv1.",
+                     "Не пробрасывайте порт 445 на роутере (доступ только из "
+                     "локальной сети) и используйте SMBv2/3. Если на устройстве уже "
+                     "выключен SMBv1 — дополнительно делать ничего не нужно."),
     "netbios-ssn": ("low", "Открыт NetBIOS",
-                    "Устаревший сетевой протокол.",
-                    "Отключите, если не используется."),
+                    "Устаревший протокол (SMB поверх NetBIOS и разрешение имён).",
+                    "Можно отключить: сетевые диски Windows работают через SMB "
+                    "(порт 445), NetBIOS (порт 139) им не нужен — доступ к папкам "
+                    "не потеряется. Отключайте, если нет старых устройств."),
     "ms-wbt-server": ("high", "Открыт RDP",
                       "Удалённый рабочий стол доступен по сети.",
                       "Ограничьте доступ, включите NLA и сложный пароль."),
@@ -2006,14 +2020,18 @@ _RISK_RULES = {
              "Видеопоток камеры доступен по сети.",
              "Смените пароль камеры, ограничьте доступ."),
 }
-_RISK_PORTS = {3389: "ms-wbt-server"}
+# Well-known ports mapped by NUMBER, not by nmap's service name. A fast scan can
+# label 445 as "netbios-ssn" (then -sV fixes it later), which otherwise made port
+# 445 show as "Открыт NetBIOS" with dangerous "можно отключить" advice — disabling
+# 445 kills SMB. Port wins over name for these.
+_RISK_PORTS = {3389: "ms-wbt-server", 445: "microsoft-ds", 139: "netbios-ssn"}
 
 
 def _risk_review() -> None:
     db.clear_findings()
     for s in db.list_services():
         name = (s.get("name") or "").lower()
-        key = name if name in _RISK_RULES else _RISK_PORTS.get(s.get("port"))
+        key = _RISK_PORTS.get(s.get("port")) or (name if name in _RISK_RULES else None)
         if key and key in _RISK_RULES:
             sev, title, detail, rec = _RISK_RULES[key]
             db.add_finding(s["ip"], sev, "Опасный сервис",
