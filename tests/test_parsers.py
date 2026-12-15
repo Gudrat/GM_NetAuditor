@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.scanner import (  # noqa: E402
-    _parse_hosts, _parse_smb_shares, _valid_target,
+    _parse_hosts, _parse_smb_shares, _valid_target, _parse_subnets,
     _snmp_get, _collect_octets, _ber_parse_len, _ber_tlv, _ber_int,
     _SNMP_SYSDESCR,
 )
@@ -65,6 +65,14 @@ def test_valid_target_blocks_option_injection():
     assert not _valid_target("1.2.3.4 --flag")       # space / odd char
     assert not _valid_target("")
     assert not _valid_target("x" * 256)              # absurdly long
+
+
+def test_parse_subnets_filters_and_caps():
+    assert _parse_subnets("") == []
+    assert _parse_subnets(None) == []
+    assert _parse_subnets("10.0.0.0/24, 192.168.1.5") == ["10.0.0.0/24", "192.168.1.5/32"]
+    assert _parse_subnets("junk!!, 10.0.0.0/8") == ["10.0.0.0/8"]   # bad token dropped
+    assert len(_parse_subnets(" ".join(["10.0.0.0/24"] * 9))) == 5  # capped at 5
 
 
 def test_snmp_get_is_wellformed_and_carries_community():

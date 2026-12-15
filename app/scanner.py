@@ -168,7 +168,7 @@ def _run_job(jid: str) -> None:
             db.clear_devices()
             _job_full_all(jid, target)
         elif jtype == "discovery":
-            hosts = _discover(target or netinfo.guess_subnet(), jid)
+            hosts = _discover_all(target, jid)
             _set(jid, summary=f"Найдено устройств: {len(hosts)}")
         elif jtype == "ports":
             n = _scan_ports(jid, target)
@@ -212,6 +212,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "snmp":
             n = _snmp_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"SNMP: проверок {n}")
+        elif jtype == "printers":
+            n = _printers_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"Принтеры: проверок {n}")
         elif jtype == "speed":
             n = _speed_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or "Тест скорости завершён")
@@ -247,7 +250,7 @@ def _run_job(jid: str) -> None:
 def _job_full(jid: str, target: str | None) -> None:
     subnet = target or netinfo.guess_subnet()
     _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=5)
-    hosts = _discover(subnet, jid)
+    hosts = _discover_all(target, jid)
     _set(jid, step="Сканирование портов…", progress=45)
     _scan_ports(jid, None)
     _classify_hosts()  # refine device types now that ports are known
@@ -271,6 +274,7 @@ _FULL_MODULES = [
     ("DNS-гигиена", lambda jid: _dns_scan(jid, None)),
     ("Защита от MITM", lambda jid: _mitm_scan(jid, None)),
     ("Сетевые папки", lambda jid: _shares_scan(jid, None)),
+    ("Сетевые принтеры", lambda jid: _printers_scan(jid, None)),
     ("Открытые камеры", lambda jid: _cameras_scan(jid, None)),
     ("Защита от deauth", lambda jid: _deauth_scan(jid, None)),
     ("Изменения", lambda jid: _changes_scan(jid, None)),
@@ -288,7 +292,7 @@ def _job_full_all(jid: str, target: str | None) -> None:
     # updates its own step — the device never looks frozen on one long module.
     _set(jid, phase="Подготовка", step=f"Обнаружение устройств в {subnet}…",
          progress=2)
-    hosts = _discover(subnet, jid)
+    hosts = _discover_all(target, jid)
     _set(jid, step="Сканирование портов…", progress=12)
     _scan_ports(jid, None)
     _classify_hosts()
@@ -312,19 +316,61 @@ def _job_full_all(jid: str, target: str | None) -> None:
 
 # ---- discovery -------------------------------------------------------------
 
-def _discover(subnet: str, jid: str) -> list[dict]:
-    if NMAP:
-        hosts = _nmap_discover(subnet)
-    else:
-        hosts = _mock_discover(subnet)
+def _discover_one(subnet: str) -> list[dict]:
+    """Discover one subnet and upsert its hosts (no online/offline bookkeeping)."""
+    hosts = _nmap_discover(subnet) if NMAP else _mock_discover(subnet)
     for h in hosts:
         vendor = h.get("vendor") or oui.lookup(h.get("mac"))
         db.upsert_host(h["ip"], h.get("mac"), vendor, h.get("hostname"))
-    db.set_hosts_online([h["ip"] for h in hosts])
+    return hosts
+
+
+def _finalize_discovery(all_hosts: list[dict], jid: str) -> list[dict]:
+    db.set_hosts_online([h["ip"] for h in all_hosts])
     _classify_hosts()
     _flag_unknown_devices()
     _set(jid, progress=40)
-    return hosts
+    return all_hosts
+
+
+def _discover(subnet: str, jid: str) -> list[dict]:
+    """Single-subnet discovery (used by the per-host scans)."""
+    return _finalize_discovery(_discover_one(subnet), jid)
+
+
+def _parse_subnets(raw) -> list[str]:
+    """Validated extra subnets from Settings (CIDR or host/range nmap accepts).
+    Invalid tokens are skipped; capped at 5 — plenty for a small office."""
+    out = []
+    for tok in (raw or "").replace(",", " ").replace(";", " ").split():
+        try:
+            out.append(str(ipaddress.ip_network(tok, strict=False)))
+        except ValueError:
+            if _valid_target(tok):      # a hostname/range nmap can still take
+                out.append(tok)
+        if len(out) >= 5:               # shortcut: 5 subnets max, raise if offices need more
+            break
+    return out
+
+
+def _subnet_list() -> list[str]:
+    """The local subnet plus any extra office subnets configured in Settings."""
+    subs = [netinfo.guess_subnet()]
+    for extra in _parse_subnets(db.get_settings().get("scan_subnets")):
+        if extra not in subs:
+            subs.append(extra)
+    return subs
+
+
+def _discover_all(target: str | None, jid: str) -> list[dict]:
+    """Discover the local subnet (plus configured office subnets), or just
+    `target` when one was given. Hosts across all subnets are reconciled once."""
+    subs = [target] if target else _subnet_list()
+    hosts: list[dict] = []
+    for sub in subs:
+        _check_cancel()
+        hosts.extend(_discover_one(sub))
+    return _finalize_discovery(hosts, jid)
 
 
 def _flag_unknown_devices() -> None:
@@ -1486,7 +1532,7 @@ def _mock_passwords() -> int:
 def _changes_scan(jid: str, target: str | None = None) -> None:
     subnet = target or netinfo.guess_subnet()
     _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=10)
-    _discover(subnet, jid)
+    _discover_all(target, jid)
     _set(jid, step="Сканирование портов…", progress=45)
     _scan_ports(jid, None, fast=True)  # open ports only — light on the device
     _classify_hosts()
@@ -2011,6 +2057,86 @@ def _parse_smb_shares(xml_text: str) -> list[tuple[str, str, str]]:
                             out.append((ip, share, "READ"))
                         share = None
     return out
+
+
+# ---- network printers ------------------------------------------------------
+# Office printers often expose raw printing (9100), LPD (515) and IPP (631) with
+# no authentication, so anyone on the LAN can print, and on many models read or
+# alter stored jobs and settings. We only read the saved port list from a prior
+# network scan — no extra probing — and flag the exposed print services.
+
+_PRINT_PORTS = {9100: "raw", 515: "lpd", 631: "ipp"}
+
+
+def _printers_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("Принтеры")
+    hosts = {h["ip"]: h for h in db.list_hosts()}
+    ports_by_ip: dict[str, set] = {}
+    for s in db.list_services():
+        ports_by_ip.setdefault(s["ip"], set()).add(s["port"])
+    cands = [ip for ip, h in hosts.items()
+             if (ports_by_ip.get(ip, set()) & set(_PRINT_PORTS))
+             or h.get("dtype") == "printer"]
+    if target:
+        cands = [ip for ip in cands if ip == target]
+    if not cands:
+        db.add_finding(
+            None, "info", "Принтеры", "Принтеров не найдено",
+            "В сохранённом списке нет устройств с портами печати (9100/515/631). "
+            "Возможно, сеть ещё не просканирована.",
+            "Запустите «Сканировать сеть» или «Полное сканирование», затем "
+            "повторите проверку.")
+        _set(jid, summary="Принтеров не найдено")
+        return 1
+
+    issues = 0
+    for i, ip in enumerate(cands):
+        _check_cancel()
+        h = hosts.get(ip, {})
+        name = h.get("name") or h.get("hostname") or h.get("vendor") or ip
+        ports = ports_by_ip.get(ip, set())
+        _set(jid, step=f"Принтеры: {ip}…",
+             progress=15 + int(75 * i / max(1, len(cands))))
+        if 9100 in ports:
+            db.add_finding(
+                ip, "medium", "Принтеры",
+                "Открытая печать без пароля (RAW/JetDirect) — порт 9100",
+                f"{name}: принтер принимает задания на порт 9100 без пароля — "
+                "любой в сети может печатать, а на многих моделях читать или "
+                "менять сохранённые задания и настройки.",
+                "Ограничьте доступ к порту 9100 (брандмауэр/ACL) или включите "
+                "защищённую печать на принтере.")
+            issues += 1
+        if 515 in ports:
+            db.add_finding(
+                ip, "low", "Принтеры", "Устаревший протокол печати LPD — порт 515",
+                f"{name}: открыт старый протокол печати LPD (515), обычно без "
+                "аутентификации.",
+                "Отключите LPD, если не используется.")
+            issues += 1
+        if 631 in ports:
+            db.add_finding(
+                ip, "low", "Принтеры", "IPP открыт — порт 631",
+                f"{name}: доступна печать по IPP (631). Проверьте, что печать и "
+                "веб-администрирование CUPS/принтера закрыты паролем.",
+                "Включите аутентификацию IPP или ограничьте доступ к порту 631.")
+            issues += 1
+        if h.get("dtype") == "printer" and ({80, 443} & ports) and not (9100 in ports):
+            db.add_finding(
+                ip, "low", "Принтеры", "Веб-панель принтера доступна",
+                f"{name}: открыта веб-панель управления принтером.",
+                "Убедитесь, что вход в панель защищён паролем.")
+            issues += 1
+
+    if issues == 0:
+        db.add_finding(
+            None, "info", "Принтеры", "Проблем с принтерами не найдено",
+            f"Проверено принтеров: {len(cands)}. Открытых служб печати без "
+            "пароля не обнаружено.",
+            "Хорошо. Держите печать и веб-панель под паролем.")
+    _set(jid, summary=(f"Принтеры: проблем {issues}" if issues
+                       else "Принтеры: проблем не найдено"))
+    return max(issues, 1)
 
 
 def _shares_scan(jid: str, target: str | None = None) -> int:
