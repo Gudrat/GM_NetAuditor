@@ -80,17 +80,24 @@ async function api(path, opts) {
 }
 
 // On the device screen this never fires (localhost is trusted); from another
-// browser on the network the PIN is asked once and kept in a cookie.
-async function ensureAuth() {
-  for (;;) {
-    const pin = window.prompt("Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):");
-    if (pin === null) throw new Error("auth cancelled");
-    const r = await fetch("/api/auth", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: pin.trim() }),
-    });
-    if (r.ok) return;
-  }
+// browser on the network the PIN is asked once and kept in a cookie. Singleton:
+// the per-second pollers all hit 401 at once on first load, so they must share
+// one prompt instead of stacking a dialog each.
+let _authInFlight = null;
+function ensureAuth() {
+  if (_authInFlight) return _authInFlight;
+  _authInFlight = (async () => {
+    for (;;) {
+      const pin = window.prompt("Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):");
+      if (pin === null) throw new Error("auth cancelled");
+      const r = await fetch("/api/auth", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: pin.trim() }),
+      });
+      if (r.ok) return;
+    }
+  })().finally(() => { _authInFlight = null; });
+  return _authInFlight;
 }
 
 /* ---------- tap guard: cancel a click that was really a scroll/drag ---------- */
