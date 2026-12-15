@@ -162,6 +162,9 @@ def _run_job(jid: str) -> None:
         elif jtype == "shares":
             n = _shares_scan(jid, target)
             _set(jid, summary=get_job(jid).get("summary") or f"Папки: проверок {n}")
+        elif jtype == "cameras":
+            n = _cameras_scan(jid, target)
+            _set(jid, summary=get_job(jid).get("summary") or f"Камеры: проверок {n}")
         elif jtype == "deauth":
             n = _deauth_scan(jid, target)
             _set(jid, summary=f"Защита от deauth: проверок {n}")
@@ -1801,6 +1804,176 @@ def _shares_scan(jid: str, target: str | None = None) -> int:
 
     _set(jid, summary=(f"Открытых папок без пароля: {total}" if total
                        else "Открытых папок не найдено"))
+    return n
+
+
+# ---- open cameras / unauthenticated video streams --------------------------
+# A camera whose RTSP stream or snapshot is reachable with NO password means
+# anyone on the network can watch your home. We flag RTSP (554/8554) and common
+# HTTP snapshot endpoints that answer without authentication. We send only a
+# read request (DESCRIBE / GET) and NEVER try any credentials — if the device
+# asks for a password (401) that's the good case. Own network only.
+
+_RTSP_PORTS = (554, 8554)
+_RTSP_PATHS = ["/", "/live", "/live.sdp", "/stream1", "/h264", "/video",
+               "/11", "/cam/realmonitor?channel=1&subtype=0",
+               "/Streaming/Channels/101", "/onvif1", "/ch0_0.h264"]
+_SNAP_PORTS = (80, 81, 8080, 8081, 8000)
+_SNAP_PATHS = ["/snapshot.jpg", "/snapshot.cgi", "/image/jpeg.cgi",
+               "/videostream.cgi", "/axis-cgi/jpg/image.cgi",
+               "/cgi-bin/snapshot.cgi", "/onvif-http/snapshot", "/tmpfs/auto.jpg"]
+
+
+def _rtsp_describe(ip: str, port: int, path: str) -> str | None:
+    """Send one RTSP DESCRIBE, return the status line (e.g. 'RTSP/1.0 200 OK')
+    or None if the socket failed."""
+    url = f"rtsp://{ip}:{port}{path}"
+    req = (f"DESCRIBE {url} RTSP/1.0\r\nCSeq: 2\r\n"
+           "User-Agent: NetAuditor\r\nAccept: application/sdp\r\n\r\n")
+    try:
+        with socket.create_connection((ip, port), timeout=4) as sk:
+            sk.sendall(req.encode("ascii", "ignore"))
+            data = sk.recv(1024).decode("latin-1", "replace")
+    except OSError:
+        return None
+    return data.split("\r\n", 1)[0] if data else None
+
+
+def _rtsp_open_path(ip: str, port: int) -> str | None:
+    """Return a path whose stream is served WITHOUT auth, '__auth__' if the
+    camera requires a password, or None if nothing answered as RTSP."""
+    saw_rtsp = False
+    saw_auth = False
+    for path in _RTSP_PATHS:
+        _check_cancel()
+        line = _rtsp_describe(ip, port, path)
+        if not line or "RTSP/" not in line:
+            continue
+        saw_rtsp = True
+        code = line.split()[1] if len(line.split()) > 1 else ""
+        if code == "200":
+            return path
+        if code in ("401", "403"):
+            saw_auth = True
+    if saw_auth:
+        return "__auth__"
+    return None if not saw_rtsp else "__auth__"
+
+
+def _http_snapshot_open(ip: str, port: int) -> str | None:
+    """Return a path serving an image WITHOUT auth, '__auth__' if protected,
+    or None."""
+    saw_auth = False
+    scheme = "http"
+    for path in _SNAP_PATHS:
+        _check_cancel()
+        url = f"{scheme}://{ip}:{port}{path}"
+        req = urllib.request.Request(url, headers={"User-Agent": "NetAuditor"})
+        try:
+            with urllib.request.urlopen(req, timeout=4) as r:
+                ct = (r.headers.get("Content-Type") or "").lower()
+                blob = r.read(4)
+                if "image" in ct or blob[:3] == b"\xff\xd8\xff":
+                    return path
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                saw_auth = True
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+    return "__auth__" if saw_auth else None
+
+
+def _camera_targets() -> list[dict]:
+    """Hosts worth probing: classified cameras, plus anything with an RTSP port
+    open. Returns [{ip, ports:set}]."""
+    svc_by_ip: dict[str, set] = {}
+    for s in db.list_services():
+        svc_by_ip.setdefault(s["ip"], set()).add(s.get("port"))
+    out = []
+    for h in db.list_hosts():
+        ip = h["ip"]
+        ports = svc_by_ip.get(ip, set())
+        is_cam = (h.get("dtype") == "camera")
+        has_rtsp = bool(ports & set(_RTSP_PORTS))
+        if is_cam or has_rtsp:
+            out.append({"ip": ip, "ports": ports, "cam": is_cam})
+    return out
+
+
+def _cameras_scan(jid: str, target: str | None = None) -> int:
+    db.clear_findings("Камеры")
+    log.log("Проверка камер: доступ к RTSP/снимкам без пароля", "cameras")
+    targets = ([{"ip": target, "ports": set(_RTSP_PORTS) | set(_SNAP_PORTS),
+                 "cam": True}] if target else _camera_targets())
+    if not targets:
+        db.add_finding(
+            None, "info", "Камеры", "Камеры в сети не найдены",
+            "Среди известных устройств нет камер и открытых RTSP-портов (554). "
+            "Возможно, сеть ещё не просканирована или камер нет.",
+            "Запустите «Сканировать сеть», затем повторите проверку.")
+        _set(jid, summary="Камеры не найдены")
+        return 1
+
+    n = 0
+    open_cnt = 0
+    for i, t in enumerate(targets):
+        ip = t["ip"]
+        _check_cancel()
+        _set(jid, step=f"Проверка камеры {ip}…",
+             progress=10 + int(80 * i / max(1, len(targets))))
+        ports = t["ports"] or set()
+        rtsp_ports = (ports & set(_RTSP_PORTS)) or ({554} if t["cam"] else set())
+        snap_ports = (ports & set(_SNAP_PORTS)) or ({80} if t["cam"] else set())
+
+        open_here = False
+        protected = False
+        for port in sorted(rtsp_ports):
+            res = _rtsp_open_path(ip, port)
+            if res and res != "__auth__":
+                open_cnt += 1
+                open_here = True
+                db.add_finding(
+                    ip, "high", "Камеры", "Видеопоток камеры открыт без пароля",
+                    f"RTSP-поток rtsp://{ip}:{port}{res} отдаётся без пароля — "
+                    "любой в вашей сети может смотреть камеру в реальном времени.",
+                    "Включите на камере обязательную авторизацию (логин и "
+                    "пароль) для RTSP и смените пароль по умолчанию.")
+                n += 1
+            elif res == "__auth__":
+                protected = True
+
+        for port in sorted(snap_ports):
+            res = _http_snapshot_open(ip, port)
+            if res and res != "__auth__":
+                open_cnt += 1
+                open_here = True
+                db.add_finding(
+                    ip, "high", "Камеры", "Снимок с камеры доступен без пароля",
+                    f"Кадр с камеры по адресу http://{ip}:{port}{res} отдаётся "
+                    "без пароля — изображение с камеры видно любому в сети.",
+                    "Включите на камере обязательную авторизацию для веб-доступа "
+                    "и смените пароль по умолчанию.")
+                n += 1
+            elif res == "__auth__":
+                protected = True
+
+        if not open_here and protected:
+            db.add_finding(
+                ip, "info", "Камеры", "Камера защищена паролем",
+                f"Камера {ip} запрашивает пароль для доступа к видео — это верно.",
+                "Убедитесь, что пароль не заводской.")
+            n += 1
+
+    if open_cnt == 0 and n == 0:
+        db.add_finding(
+            None, "info", "Камеры", "Открытых камер не найдено",
+            f"Проверено устройств: {len(targets)}. Потоков и снимков, доступных "
+            "без пароля, не обнаружено.",
+            "Хорошо. Держите на камерах обязательную авторизацию.")
+        n += 1
+
+    _set(jid, summary=(f"Открытых камер: {open_cnt}" if open_cnt
+                       else "Открытых камер не найдено"))
     return n
 
 
