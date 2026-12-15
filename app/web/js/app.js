@@ -243,6 +243,8 @@ async function syncActive() {
       } else if (_tickN % 2 === 0) {   // stream results in (~every 2s)
         const changed = await refreshScanData();
         if (changed && isScanTab() && !isInteracting()) liveUpdate();
+        // live journal tail: watch the scan fill the log in real time
+        if (state.tab === "logs" && !isInteracting()) loadLogs();
       }
       updateProgress(job);
     } else if (state.scanning) {        // scan finished

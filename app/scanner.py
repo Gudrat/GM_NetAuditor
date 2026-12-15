@@ -619,6 +619,9 @@ def _scan_ports(jid: str, target: str | None, fast: bool = False) -> int:
             db.upsert_service(ip, s["port"], s.get("proto", "tcp"),
                               s.get("name"), s.get("product"), s.get("version"))
         db.prune_services(ip, [s["port"] for s in services])  # drop now-closed ports
+        ports_open = ", ".join(str(p) for p in sorted(s["port"] for s in services))
+        log.log(f"{ip}: открыты порты [{ports_open}]" if services
+                else f"{ip}: открытых портов нет", "порты")
         _set(jid, step=f"Порты: {ip}", progress=45 + int(40 * (i + 1) / total))
     return total
 

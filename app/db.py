@@ -11,6 +11,8 @@ import sqlite3
 import threading
 import time
 
+from . import log
+
 _LOCK = threading.Lock()
 _DB_PATH = None
 
@@ -254,6 +256,9 @@ def add_finding(ip, severity, category, title, detail="", recommendation=""):
         "recommendation, created) VALUES(?,?,?,?,?,?,?)",
         (ip, severity, category, title, detail, recommendation, time.time()),
     )
+    # Journal every finding with its source, so the log shows where each
+    # problem came from (which host triggered it).
+    log.log(f"[{severity}] {title}" + (f" — {ip}" if ip else ""), "находка")
 
 
 def list_findings():
