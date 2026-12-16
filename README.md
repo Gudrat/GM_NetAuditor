@@ -1,5 +1,9 @@
 <!-- Автор: Гудрат Мехдиев · Версия проекта: см. app/__init__.py -->
 
+<p align="center">
+  <img src="docs/header.png" alt="NetAuditor" width="100%">
+</p>
+
 # NetAuditor
 
 Аудитор безопасности домашней сети на **Raspberry Pi Zero 2 W** с тач-экраном
