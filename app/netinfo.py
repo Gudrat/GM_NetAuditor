@@ -1,14 +1,16 @@
-"""Local network helpers: find this device's LAN IP and guess its /24 subnet."""
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Помощники по локальной сети: определить LAN-IP прибора и его подсеть /24."""
 
 import socket
 
 
 def get_lan_ip() -> str:
-    """Best-effort LAN IPv4 of this device (no traffic actually sent)."""
+    """LAN-адрес IPv4 этого устройства по лучшей оценке (пакеты наружу не отправляются)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        # Connecting a UDP socket does not send packets; it just picks the
-        # outbound interface the OS would use to reach a public address.
+        # Подключение UDP-сокета не шлёт пакетов; оно лишь выбирает исходящий
+        # интерфейс, который ОС использовала бы для доступа к публичному адресу.
         s.connect(("8.8.8.8", 80))
         return s.getsockname()[0]
     except OSError:
@@ -18,18 +20,18 @@ def get_lan_ip() -> str:
 
 
 def guess_subnet(ip: str | None = None) -> str:
-    """Guess the local /24 (e.g. 192.168.0.0/24) from the LAN IP."""
+    """Определить локальную подсеть /24 (например, 192.168.0.0/24) по LAN-IP."""
     ip = ip or get_lan_ip()
     parts = ip.split(".")
-    if len(parts) != 4:
+    if len(parts) != 4:                 # адрес не из четырёх октетов — вернуть дефолт
         return "192.168.0.0/24"
     return f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
 
 
 def guess_gateway(ip: str | None = None) -> str:
-    """Typical gateway address for the local /24 (x.y.z.1)."""
+    """Типичный адрес шлюза для локальной /24 (x.y.z.1)."""
     ip = ip or get_lan_ip()
     parts = ip.split(".")
-    if len(parts) != 4:
+    if len(parts) != 4:                 # адрес не из четырёх октетов — вернуть дефолт
         return "192.168.0.1"
     return f"{parts[0]}.{parts[1]}.{parts[2]}.1"

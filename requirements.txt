@@ -1,9 +1,12 @@
-# NetAuditor has NO Python package dependencies — it runs on the Python 3
-# standard library only (http.server, sqlite3, socket, xml). This keeps it
-# light on a Raspberry Pi Zero 2 W.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
 #
-# System packages (installed by scripts/install.sh):
-#   nmap        - scan engine
-#   arp-scan    - faster local discovery (optional, nmap is enough)
-#   chromium    - kiosk browser for the on-device screen
-#   curl        - used by the kiosk launcher to wait for the backend
+# У NetAuditor НЕТ зависимостей-пакетов Python — он работает только на
+# стандартной библиотеке Python 3 (http.server, sqlite3, socket, xml). Это
+# держит его лёгким на Raspberry Pi Zero 2 W.
+#
+# Системные пакеты (ставит scripts/install.sh):
+#   nmap        - движок сканирования
+#   arp-scan    - быстрее локальное обнаружение (опционально, nmap достаточно)
+#   chromium    - киоск-браузер для экрана прибора
+#   curl        - используется запускалкой киоска для ожидания бэкенда

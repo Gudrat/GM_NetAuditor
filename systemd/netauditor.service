@@ -1,3 +1,5 @@
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
 [Unit]
 Description=NetAuditor backend (home-network auditor)
 After=network-online.target
@@ -5,8 +7,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Runs as root so nmap can use ARP/raw sockets (MAC vendor, OS hints).
-# This is a single-purpose appliance; adjust if you prefer a limited user.
+# Работает от root, чтобы nmap мог использовать ARP/raw-сокеты (производитель по
+# MAC, подсказки об ОС). Это узкоспециализированный прибор; измените, если
+# предпочитаете ограниченного пользователя.
 User=root
 WorkingDirectory=__APPDIR__
 ExecStart=/usr/bin/python3 __APPDIR__/run.py --port 8080 --db __APPDIR__/data/netauditor.sqlite

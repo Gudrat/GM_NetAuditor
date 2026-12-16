@@ -1,6 +1,8 @@
+// Автор: Гудрат Мехдиев
+// Версия проекта: см. app/__init__.py
 "use strict";
 
-/* ---------- inline icons (feather-style) ---------- */
+/* ---------- встроенные иконки (в стиле feather) ---------- */
 const I = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12h6"/><path d="M12 9v6"/></svg>',
   shieldhouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12.6 12 10l3 2.6"/><path d="M9.8 12.1V15.3h4.4V12.1"/></svg>',
@@ -31,7 +33,7 @@ const I = {
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>',
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
-  // lucide.dev icons (ISC)
+  // иконки lucide.dev (ISC)
   printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
   folderkey: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1.36"/><path d="M19 12v6"/><path d="M19 14h2"/><circle cx="19" cy="20" r="2"/></svg>',
   folderusers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.254 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1.255"/><circle cx="13" cy="15" r="3"/><path d="M17 22a4 4 0 0 0-8 0"/><path d="M22 22a4 4 0 0 0-1.76-3.314 1 1 0 0 1-.14-1.543 3 3 0 0 0-.6-4.741"/></svg>',
@@ -39,10 +41,10 @@ const I = {
   globecheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 2 2 4-4"/><path d="M2 12h20A10 10 0 1 1 12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 4-10"/></svg>',
 };
 
-/* device type → Russian label */
+/* тип устройства → русская подпись */
 const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство" };
 
-/* ---------- module tiles ---------- */
+/* ---------- плитки модулей ---------- */
 // go  — плитка открывает готовый экран (устройства);
 // cat — плитка открывает страницу модуля с последними находками этой категории
 //       и кнопкой «Сканировать/Пересканировать» (scan — тип анализа).
@@ -87,10 +89,10 @@ async function api(path, opts) {
   return r.json();
 }
 
-// On the device screen this never fires (localhost is trusted); from another
-// browser on the network the PIN is asked once and kept in a cookie. Singleton:
-// the per-second pollers all hit 401 at once on first load, so they must share
-// one prompt instead of stacking a dialog each.
+// На экране прибора это не срабатывает никогда (localhost доверенный); из другого
+// браузера в сети PIN спрашивается один раз и хранится в cookie. Синглтон:
+// посекундные опросы при первой загрузке все разом получают 401, поэтому должны делить
+// один запрос, а не копить по диалогу на каждый.
 let _authInFlight = null;
 function ensureAuth() {
   if (_authInFlight) return _authInFlight;
@@ -108,10 +110,10 @@ function ensureAuth() {
   return _authInFlight;
 }
 
-/* ---------- tap guard: cancel a click that was really a scroll/drag ---------- */
+/* ---------- защита от нажатия: отменяем клик, который на деле был прокруткой/перетаскиванием ---------- */
 function installTapGuard() {
-  const TH = 10;             // px of finger movement that counts as a scroll
-  const SCROLL_GRACE = 350;  // ms: ignore clicks right after a scroll
+  const TH = 10;             // пикселей движения пальца, считающихся прокруткой
+  const SCROLL_GRACE = 350;  // мс: игнорируем клики сразу после прокрутки
   let sx = 0, sy = 0, moved = false, lastScroll = 0;
 
   const start = (x, y) => { sx = x; sy = y; moved = false; };
@@ -123,14 +125,14 @@ function installTapGuard() {
   document.addEventListener("pointermove", (e) => { if (e.pressure > 0 || e.buttons) track(e.clientX, e.clientY); }, true);
   document.addEventListener("scroll", () => { lastScroll = Date.now(); }, true);
 
-  // Capture phase + stopPropagation: the click never reaches the button.
+  // Фаза перехвата + stopPropagation: клик не доходит до кнопки.
   document.addEventListener("click", (e) => {
     if (moved || Date.now() - lastScroll < SCROLL_GRACE) { e.stopPropagation(); e.preventDefault(); }
     moved = false;
   }, true);
 }
 
-/* ---------- boot ---------- */
+/* ---------- запуск ---------- */
 async function boot() {
   installTapGuard();
   installKeyboard();
@@ -143,27 +145,27 @@ async function boot() {
     state.info = await api("/api/info");
     setStatus();
     if (state.info && state.info.wifi) {
-      api("/api/wifi/status").then((s) => { state.wifi.status = s; }).catch(() => { /* ignore */ });
+      api("/api/wifi/status").then((s) => { state.wifi.status = s; }).catch(() => { /* игнорируем */ });
     }
   } catch { setStatus("err"); }
   await refreshData();
   _dataSig = dataSig();
   show("dashboard");
-  syncActive();           // pick up an already-running scan at once (idle poll backs off)
+  syncActive();           // сразу подхватываем уже идущий скан (опрос в простое замедляется)
 }
 
 function tick() {
   _tickN++;
   const d = new Date();
   $("#clock").textContent = d.toTimeString().slice(0, 8);
-  // Poll the server every second during a scan; idle, back off to ~3 s so the
-  // Pi's CPU can rest between ticks (the clock above still updates each second).
+  // Во время скана опрашиваем сервер каждую секунду; в простое замедляемся до ~3 с, чтобы
+  // ЦП Pi отдыхал между тиками (часы выше всё равно обновляются каждую секунду).
   if (state.scanning || _tickN % 3 === 0) syncActive();
 }
 
-/* ---------- battery indicator (next to the clock) ---------- */
+/* ---------- индикатор заряда (рядом с часами) ---------- */
 function batteryIcon(pct) {
-  const fill = Math.max(2, Math.round(pct / 100 * 16));  // inner bar, 0..16px of the 4..20 span
+  const fill = Math.max(2, Math.round(pct / 100 * 16));  // внутренняя полоса, 0..16px из диапазона 4..20
   const col = pct > 50 ? "var(--green)" : (pct > 20 ? "var(--orange)" : "var(--red)");
   return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/>
@@ -180,26 +182,26 @@ function renderBattery() {
 }
 
 async function pollBattery() {
-  try { state.battery = await api("/api/battery"); } catch { /* keep old */ }
+  try { state.battery = await api("/api/battery"); } catch { /* оставляем прежнее */ }
   renderBattery();
 }
 
-/* ---------- buzzer click sound ---------- */
+/* ---------- звук щелчка зуммера ---------- */
 let _lastBeep = 0;
 function installClickBeep() {
-  // Bubble phase: scroll/drag clicks are already cancelled in the tap guard's
-  // capture handler, so only real taps on controls reach us here.
+  // Фаза всплытия: клики-прокрутки/перетаскивания уже отменены в обработчике перехвата
+  // защиты от нажатий, поэтому сюда доходят только настоящие касания элементов.
   document.addEventListener("click", (e) => {
     if (!(state.settings && state.settings.sound_click)) return;
     if (!e.target.closest('button, .tab, [role="button"], .net, .pw-add, .pw-del')) return;
     const now = Date.now();
-    if (now - _lastBeep < 120) return;   // throttle rapid double-taps
+    if (now - _lastBeep < 120) return;   // ограничиваем частые двойные касания
     _lastBeep = now;
-    fetch("/api/beep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "click" }) }).catch(() => { /* ignore */ });
+    fetch("/api/beep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "click" }) }).catch(() => { /* игнорируем */ });
   });
 }
 
-/* ---------- shared live state (all clients see the same thing) ---------- */
+/* ---------- общее живое состояние (все клиенты видят одно и то же) ---------- */
 let _syncBusy = false;
 let _tickN = 0;
 let _dataSig = "";
@@ -229,8 +231,8 @@ function updateProgress(job) {
   if (lbl) lbl.textContent = (job.phase ? job.phase + " · " : "") + (job.step || "") + (job.summary ? " · " + job.summary : "");
 }
 
-// Poll the shared scan state; adopt a scan started on any client, stream its
-// results in, and finish/route when it ends.
+// Опрашиваем общее состояние скана; подхватываем скан с любого клиента, подгружаем
+// его результаты и завершаем/переходим, когда он заканчивается.
 async function syncActive() {
   if (_syncBusy) return;
   _syncBusy = true;
@@ -239,51 +241,51 @@ async function syncActive() {
     const job = r && r.job;
     if (job) {
       state.currentJob = job.id;
-      if (!state.scanning) {           // a scan just appeared (maybe elsewhere)
+      if (!state.scanning) {           // скан только что появился (возможно, на другом клиенте)
         state.scanning = true; setStatus();
-        if (state.tab === "report") show("dashboard");  // leave the now-locked report
+        if (state.tab === "report") show("dashboard");  // уходим с теперь заблокированного отчёта
         if (isScanTab() && !isInteracting()) liveRerender();
-      } else if (_tickN % 2 === 0) {   // stream results in (~every 2s)
+      } else if (_tickN % 2 === 0) {   // подгружаем результаты (~каждые 2с)
         const changed = await refreshScanData();
         if (changed && isScanTab() && !isInteracting()) liveUpdate();
-        // live journal tail: watch the scan fill the log in real time
+        // живой хвост журнала: смотрим, как скан наполняет лог в реальном времени
         if (state.tab === "logs" && !isInteracting()) loadLogs();
       }
       updateProgress(job);
-    } else if (state.scanning) {        // scan finished
+    } else if (state.scanning) {        // скан завершился
       await finishScan();
-    } else if (_tickN % 12 === 0) {     // idle: catch out-of-band changes (~12s)
+    } else if (_tickN % 12 === 0) {     // простой: ловим изменения извне (~12с)
       const changed = await refreshScanData();
       if (changed && isScanTab() && !isInteracting()) liveUpdate();
     }
-  } catch { /* keep last known state */ }
+  } catch { /* оставляем последнее известное состояние */ }
   finally { _syncBusy = false; }
 }
 
 async function finishScan() {
   let fin = null;
-  if (state.currentJob) { try { fin = await api("/api/jobs/" + state.currentJob); } catch { /* ignore */ } }
+  if (state.currentJob) { try { fin = await api("/api/jobs/" + state.currentJob); } catch { /* игнорируем */ } }
   const after = state.afterRoute, type = state.afterType;
   state.scanning = false; state.currentJob = null;
   state.afterRoute = null; state.afterType = null;
   await refreshData(); _dataSig = dataSig(); setStatus();
-  _reportStale = true;                  // findings/score changed → refresh the report
+  _reportStale = true;                  // находки/оценка изменились → обновляем отчёт
   if (state.tab === "report") showReport();
   if (fin && fin.status === "error") toast("Ошибка: " + (fin.summary || ""));
   else if (fin && fin.status === "cancelled") toast("Сканирование остановлено");
-  if (after != null || type) {         // this client started the scan → route
+  if (after != null || type) {         // этот клиент запустил скан → переходим
     if (after === "module" && state.module) show("module");
     else if (after === "ports") show("ports");
     else if (type === "discovery" || type === "full") show("devices");
     else show("dashboard");
-  } else if (!isInteracting()) {       // other client → just refresh in place
+  } else if (!isInteracting()) {       // другой клиент → просто обновляем на месте
     liveRerender();
   }
 }
 
 function setStatus(forced) {
-  // The report is built from findings that a scan rewrites (risk review wipes
-  // them mid-run), so lock the «Отчёт» tab while scanning and free it after.
+  // Отчёт строится из находок, которые скан перезаписывает (проверка рисков стирает
+  // их по ходу), поэтому блокируем вкладку «Отчёт» во время скана и освобождаем после.
   const rt = document.querySelector('#tabbar .tab[data-tab="report"]');
   if (rt) rt.classList.toggle("disabled", !!state.scanning);
   const dot = $("#statusDot"), txt = $("#statusText");
@@ -298,10 +300,10 @@ async function refreshData() {
     [state.hosts, state.findings, state.services, state.settings, state.score, state.speed] = await Promise.all([
       api("/api/hosts"), api("/api/findings"), api("/api/services"), api("/api/settings"), api("/api/score"), api("/api/speed"),
     ]);
-  } catch { /* keep old */ }
+  } catch { /* оставляем прежнее */ }
 }
 
-/* ---------- navigation ---------- */
+/* ---------- навигация ---------- */
 function renderTabs() {
   $("#tabbar").innerHTML = TABS.map((t) =>
     `<button class="tab" data-tab="${t.key}">${I[t.icon]}<span>${t.title}</span></button>`).join("");
@@ -316,7 +318,7 @@ function renderView() {
   else if (tab === "devices") v.innerHTML = viewDevices();
   else if (tab === "ports") v.innerHTML = viewPorts();
   else if (tab === "findings") v.innerHTML = viewFindings();
-  else if (tab === "report") v.innerHTML = "";  // report is the persistent #reportHost frame
+  else if (tab === "report") v.innerHTML = "";  // отчёт — это постоянный фрейм #reportHost
   else if (tab === "settings") v.innerHTML = viewSettings();
   else if (tab === "module") v.innerHTML = viewModule(state.module);
   else if (tab === "wifinet") v.innerHTML = viewWifiNet();
@@ -326,8 +328,8 @@ function renderView() {
 }
 
 let _reportLoaded = false, _reportStale = false;
-// Load the report once and keep the frame alive; reload only when data changed
-// (after a scan or a clear), so re-opening the «Отчёт» tab is instant.
+// Загружаем отчёт один раз и держим фрейм живым; перезагружаем только при изменении
+// данных (после скана или очистки), чтобы повторное открытие вкладки «Отчёт» было мгновенным.
 function showReport() {
   const host = $("#reportHost");
   if (!host) return;
@@ -342,7 +344,7 @@ function show(tab) {
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
   const host = $("#reportHost"), view = $("#view");
-  if (tab === "report") {              // persistent frame, not rebuilt in #view
+  if (tab === "report") {              // постоянный фрейм, не перестраивается в #view
     showReport();
     if (host) host.classList.add("show");
     if (view) view.style.display = "none";
@@ -354,8 +356,8 @@ function show(tab) {
   if (view) view.scrollTop = 0;
 }
 
-// Re-render the current view in place, preserving scroll — for live updates
-// during a scan so results appear without yanking the user to the top.
+// Перерисовываем текущий вид на месте, сохраняя прокрутку — для живых обновлений
+// во время скана, чтобы результаты появлялись, не дёргая пользователя наверх.
 function liveRerender() {
   const v = $("#view");
   const top = v ? v.scrollTop : 0;
@@ -364,16 +366,16 @@ function liveRerender() {
   if (nv) nv.scrollTop = top;
 }
 
-// Prefer an in-place patch over a full rebuild when possible, to avoid the 2s
-// flicker / re-wiring on the dashboard (the screen shown during scans).
+// По возможности предпочитаем точечное обновление полной перестройке, чтобы избежать
+// мерцания / переподключения обработчиков на дашборде (экран, видимый во время сканов).
 function liveUpdate() {
   if (state.tab === "dashboard" && patchDashboard()) return;
   liveRerender();
 }
 
-// Update the dashboard's score card and module badges in place. Returns false
-// (→ caller does a full rerender) if a badge needs to appear/disappear or the
-// card isn't there, since those change the DOM structure.
+// Обновляем карточку оценки и бейджи модулей на дашборде на месте. Возвращает false
+// (→ вызывающий делает полную перерисовку), если бейдж должен появиться/исчезнуть или
+// карточки нет, поскольку это меняет структуру DOM.
 function patchDashboard() {
   const card = document.querySelector(".scorecard");
   if (!card) return false;
@@ -398,7 +400,7 @@ function patchDashboard() {
                    : modFindings(m).length;
     const badge = row.querySelector(".row-badge");
     if (n && badge) badge.textContent = n;
-    else if ((n && !badge) || (!n && badge)) ok = false;  // structure changed → full rerender
+    else if ((n && !badge) || (!n && badge)) ok = false;  // структура изменилась → полная перерисовка
   });
   return ok;
 }
@@ -406,16 +408,16 @@ function patchDashboard() {
 const LIVE_TABS = ["dashboard", "devices", "ports", "findings", "module"];
 function isScanTab() { return LIVE_TABS.includes(state.tab); }
 function isInteracting() {
-  // don't rebuild the DOM under the user's fingers
+  // не перестраиваем DOM под пальцами пользователя
   return document.body.classList.contains("kb-open") || !!window._modalOpen;
 }
 
-/* ---------- views ---------- */
-// One module tile for the dashboard list. Only the left plate (.row-hit) is a
-// tap target — the rest of the row is inert so a finger can scroll the list
-// without triggering a module.
-// A tile may own several finding categories (the merged Wi-Fi tile covers
-// Wi-Fi, WPS and Deauth); modFindings returns the findings across all of them.
+/* ---------- виды ---------- */
+// Одна плитка модуля для списка на дашборде. Целью нажатия является только левая
+// плашка (.row-hit) — остальная часть строки неактивна, чтобы палец мог прокручивать список
+// без запуска модуля.
+// Плитка может владеть несколькими категориями находок (объединённая плитка Wi-Fi охватывает
+// Wi-Fi, WPS и Deauth); modFindings возвращает находки по всем из них.
 function modCats(m) { return m.cats || (m.cat ? [m.cat] : []); }
 function modFindings(m) { const cs = modCats(m); return state.findings.filter((f) => cs.includes(f.category)); }
 
@@ -445,8 +447,8 @@ function viewDashboard() {
   const prog = state.scanning
     ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">Запуск…</div><button class="stopbtn" id="stopBtn">Остановить сканирование</button></div>`
     : "";
-  // «Изменения» is raised to the top, right under the scan buttons; the rest
-  // of the modules keep their order below it.
+  // «Изменения» поднята наверх, прямо под кнопки скана; остальные модули
+  // сохраняют свой порядок ниже.
   const changesMod = MODULES.find((m) => m.key === "changes");
   const changesRow = changesMod ? moduleRow(changesMod) : "";
   const tiles = MODULES.filter((m) => m.key !== "changes").map(moduleRow).join("");
@@ -528,8 +530,8 @@ function viewDevices() {
   return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${clearBtn}${cards}</div>`;
 }
 
-// Ports page: per-device open ports, with a button to run (or re-run) the port
-// scan. Reached from the "Порты" tile; distinct from the Devices inventory.
+// Страница портов: открытые порты по каждому устройству, с кнопкой запуска (или повтора)
+// скана портов. Открывается с плитки «Порты»; отличается от списка устройств.
 function viewPorts() {
   const scanning = state.scanning;
   const withPorts = state.hosts
@@ -682,7 +684,7 @@ function collectSettings() {
   };
 }
 
-// Read password rows from the DOM WITHOUT dropping blank ones (editing path).
+// Читаем строки паролей из DOM, НЕ выбрасывая пустые (путь редактирования).
 function pwRowsRaw() {
   return [...document.querySelectorAll(".pw-row")].map((r) => ({
     name: r.querySelector(".pw-name").value,
@@ -691,8 +693,8 @@ function pwRowsRaw() {
   }));
 }
 
-// Add/remove password rows: capture the whole form first so unsaved edits in
-// other fields survive the re-render, then mutate the list and redraw.
+// Добавление/удаление строк паролей: сначала захватываем всю форму, чтобы несохранённые
+// правки в других полях пережили перерисовку, затем меняем список и перерисовываем.
 function pwAdd() {
   const s = collectSettings();
   s.pw_custom = [...pwRowsRaw(), { name: "", user: "", password: "" }];
@@ -756,7 +758,7 @@ function editDevice(ip) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, known }),
       });
-    } catch { /* ignore */ }
+    } catch { /* игнорируем */ }
     ov.remove();
     await refreshData();
     show("devices");
@@ -778,8 +780,8 @@ function findingCard(f) {
   </div>`;
 }
 
-// Findings grouped under a header per category, so each finding is tied to the
-// module it came from.
+// Находки сгруппированы под заголовком по категориям, чтобы каждая была привязана к
+// модулю, из которого пришла.
 const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный сервис", "IoT", "SNMP", "Роутер", "Wi-Fi", "WPS", "Deauth", "MITM", "Устройство", "Папки", "Принтеры", "Камеры", "DNS", "UDP", "Экспозиция", "Скорость", "Изменение"];
 const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "IoT": "bug", "SNMP": "folderkey", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folderusers", "Принтеры": "printer", "Камеры": "cctv", "DNS": "globe", "UDP": "globe", "Экспозиция": "globecheck", "Скорость": "activity", "Изменение": "diff" };
 
@@ -810,8 +812,8 @@ async function clearModuleHistory(cats) {
   if (state.tab === "module") show("module");
 }
 
-// Clear the whole device inventory AND the ports of those devices — with no
-// devices, the saved port list is meaningless. Repopulated by a network scan.
+// Очищаем весь список устройств И порты этих устройств — без устройств сохранённый
+// список портов бессмыслен. Заполняется заново сканированием сети.
 async function clearDevices() {
   try {
     await api("/api/devices/clear", { method: "POST" });
@@ -822,8 +824,8 @@ async function clearDevices() {
   if (state.tab === "devices") show("devices");
 }
 
-/* ---------- internet-speed visuals ---------- */
-// relative time, short Russian, from epoch seconds
+/* ---------- визуализация скорости интернета ---------- */
+// относительное время, кратко по-русски, из секунд эпохи
 function fmtAgo(ts) {
   if (!ts) return "";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
@@ -836,7 +838,7 @@ function fmtAgo(ts) {
   return `${d} дн назад`;
 }
 
-// quality colour for the latency tiles
+// цвет качества для плиток задержки
 function speedQuality(kind, v) {
   if (v == null) return "var(--muted)";
   if (kind === "ping")   return v < 30 ? "var(--green)" : (v < 80 ? "var(--orange)" : "var(--red)");
@@ -845,7 +847,7 @@ function speedQuality(kind, v) {
   return "var(--muted)";
 }
 
-// round the bar scale up to a readable ceiling (Mbps)
+// округляем шкалу полос вверх до читаемого потолка (Мбит/с)
 function niceScale(v) {
   const steps = [10, 25, 50, 100, 200, 300, 500, 750, 1000];
   for (const s of steps) if (v <= s) return s;
@@ -862,7 +864,7 @@ function speedBar(label, val, unit, color, scale) {
   </div>`;
 }
 
-// grouped down/up bars over the last runs
+// сгруппированные полосы приём/передача по последним запускам
 function speedHistChart(hist) {
   const h = (hist || []).filter((e) => e.down != null || e.up != null).slice(-14);
   if (h.length < 2) return "";
@@ -904,8 +906,8 @@ function speedPanel() {
   </div>`;
 }
 
-// A module page: shows the LAST results of this module and a button to run
-// (or re-run) its scan — tapping a tile never starts a scan by surprise.
+// Страница модуля: показывает ПОСЛЕДНИЕ результаты этого модуля и кнопку запуска
+// (или повтора) его скана — нажатие на плитку никогда не запускает скан неожиданно.
 function viewModule(key) {
   const m = MODULES.find((x) => x.key === key);
   if (!m) return viewDashboard();
@@ -938,7 +940,7 @@ function viewModule(key) {
   </div>`;
 }
 
-/* ---------- Wi-Fi connection page ---------- */
+/* ---------- страница подключения Wi-Fi ---------- */
 function openWifiNet() {
   state.wifi.sel = null; state.wifi.msg = ""; state.wifi.err = false;
   show("wifinet");
@@ -1035,8 +1037,8 @@ async function connectWifi(ssid, password) {
     state.wifi.msg = "Подключено к «" + ssid + "».";
     state.wifi.err = false;
     toast("Wi-Fi подключён");
-    await loadWifi();           // refresh status + list
-    await refreshData();        // subnet/ip may have changed
+    await loadWifi();           // обновляем статус + список
+    await refreshData();        // подсеть/ip могли измениться
   } else {
     state.wifi.msg = "Не удалось подключиться: " + ((r && r.error) || "ошибка");
     state.wifi.err = true;
@@ -1044,7 +1046,7 @@ async function connectWifi(ssid, password) {
   }
 }
 
-/* ---------- scan log ---------- */
+/* ---------- журнал сканирования ---------- */
 function openLogs() { show("logs"); loadLogs(); }
 
 async function loadLogs() {
@@ -1052,13 +1054,13 @@ async function loadLogs() {
   try {
     const r = await api("/api/logs");
     state.logs = (r && r.lines) || [];
-  } catch { /* keep old */ }
+  } catch { /* оставляем прежнее */ }
   state.logsLoading = false;
   if (state.tab === "logs") { show("logs"); const v = $("#view"); if (v) v.scrollTop = v.scrollHeight; }
 }
 
 async function clearLogs() {
-  try { await api("/api/logs/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch { /* ignore */ }
+  try { await api("/api/logs/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch { /* игнорируем */ }
   state.logs = [];
   if (state.tab === "logs") show("logs");
 }
@@ -1106,7 +1108,7 @@ function emptyBlock(icon, title, sub) {
   return `<div class="wrap"><div class="empty">${icon}<div style="font-size:17px;font-weight:700;margin-top:10px">${title}</div><div style="margin-top:6px">${sub}</div></div></div>`;
 }
 
-/* ---------- wiring ---------- */
+/* ---------- подключение обработчиков ---------- */
 function wire() {
   const scanIcon = $("#scanIcon");
   if (scanIcon) {
@@ -1129,7 +1131,7 @@ function wire() {
     const m = MODULES.find((x) => x.key === t.dataset.mod);
     if (!m) return;
     if (m.go) { show(m.go); return; }
-    openModule(m.key);   // open the module page with last data; scan is inside
+    openModule(m.key);   // открываем страницу модуля с последними данными; скан внутри
   }));
   const calibIcon = $("#calibIcon");
   if (calibIcon) {
@@ -1137,7 +1139,7 @@ function wire() {
     calibIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startCalibration(); } });
   }
 
-  // settings controls (present only on the settings tab)
+  // элементы настроек (только на вкладке настроек)
   const ch = $("#notifyChannel");
   if (ch) ch.addEventListener("change", () => {
     const tg = ch.value === "telegram";
@@ -1151,7 +1153,7 @@ function wire() {
   document.querySelectorAll(".pw-del").forEach((b) =>
     b.addEventListener("click", () => pwDel(parseInt(b.dataset.i, 10))));
 
-  // ports page scan button
+  // кнопка скана на странице портов
   const ps = $("#portScan"); if (ps) ps.addEventListener("click", () => { if (state.scanning) return; startScan("ports", "ports"); });
   const ds = $("#deepScan"); if (ds) ds.addEventListener("click", () => {
     if (state.scanning) return;
@@ -1160,7 +1162,7 @@ function wire() {
       () => startScan("deep_ports", "ports"), "Запустить");
   });
 
-  // device edit buttons (present only on the devices tab)
+  // кнопки правки устройства (только на вкладке устройств)
   document.querySelectorAll(".dev-edit").forEach((b) =>
     b.addEventListener("click", () => editDevice(b.dataset.edit)));
   const dc = $("#devClear"); if (dc) dc.addEventListener("click", () => {
@@ -1170,7 +1172,7 @@ function wire() {
       clearDevices, "Очистить");
   });
 
-  // module page: back + scan/rescan
+  // страница модуля: назад + скан/пересканировать
   const mb = $("#modBack"); if (mb) mb.addEventListener("click", () => show("dashboard"));
   const mscan = $("#modScan"); if (mscan) mscan.addEventListener("click", () => {
     if (state.scanning) return;
@@ -1190,16 +1192,16 @@ function wire() {
     confirmRun("Очистить историю", `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`, () => clearModuleHistory(modCats(m)), "Очистить");
   });
 
-  // stop button (shown during scanning)
+  // кнопка остановки (видна во время скана)
   const stop = $("#stopBtn"); if (stop) stop.addEventListener("click", stopScan);
 
-  // scan log
+  // журнал сканирования
   const lo = $("#logsBtn"); if (lo) lo.addEventListener("click", openLogs);
   const lbk = $("#logBack"); if (lbk) lbk.addEventListener("click", () => show("about"));
   const lrf = $("#logRefresh"); if (lrf) lrf.addEventListener("click", loadLogs);
   const lcl = $("#logClear"); if (lcl) lcl.addEventListener("click", clearLogs);
 
-  // Wi-Fi connection
+  // подключение Wi-Fi
   const wo = $("#wifiOpen"); if (wo) wo.addEventListener("click", openWifiNet);
   const wb = $("#wifiBack"); if (wb) wb.addEventListener("click", () => show("settings"));
   const wr = $("#wifiRefresh"); if (wr) wr.addEventListener("click", () => { if (!state.wifi.loading) loadWifi(); });
@@ -1214,7 +1216,7 @@ function wire() {
   });
 }
 
-/* ---------- touch calibration ---------- */
+/* ---------- калибровка сенсора ---------- */
 const CALIB_POINTS = [[0.12, 0.15], [0.88, 0.15], [0.88, 0.85], [0.12, 0.85], [0.5, 0.5]];
 
 function startCalibration() {
@@ -1290,15 +1292,15 @@ function startCalibration() {
   paintTarget();
 }
 
-/* ---------- scanning ---------- */
+/* ---------- сканирование ---------- */
 async function startScan(type, after) {
   if (state.scanning) return;
   state.afterRoute = after || null;
   state.afterType = type;
-  // Stay on the current screen and show the scanning state in place — don't
-  // yank the user to the dashboard. They can navigate via the bottom nav.
+  // Остаёмся на текущем экране и показываем состояние скана на месте — не дёргаем
+  // пользователя на дашборд. Он может перемещаться через нижнюю навигацию.
   state.scanning = true; setStatus();
-  if (state.tab === "report") show("dashboard");  // report is locked during a scan
+  if (state.tab === "report") show("dashboard");  // отчёт заблокирован во время скана
   liveRerender();
   try {
     const { job_id, busy } = await api("/api/scan", {
@@ -1307,8 +1309,8 @@ async function startScan(type, after) {
     });
     state.currentJob = job_id;
     if (busy) { toast("Уже идёт сканирование — показываю его"); state.afterRoute = null; state.afterType = null; }
-    // The shared heartbeat (syncActive) now drives progress, streams results
-    // in, and finishes/routes when the job ends — so other clients follow too.
+    // Общий пульс (syncActive) теперь ведёт прогресс, подгружает результаты
+    // и завершает/переходит, когда задача заканчивается — так следуют и другие клиенты.
   } catch {
     toast("Ошибка запуска анализа");
     state.scanning = false; state.afterRoute = null; state.afterType = null;
@@ -1324,10 +1326,10 @@ async function stopScan() {
     await api("/api/jobs/" + state.currentJob + "/stop", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
     });
-  } catch { /* ignore */ }
+  } catch { /* игнорируем */ }
 }
 
-/* ---------- confirm dialog (for sensitive actions) ---------- */
+/* ---------- диалог подтверждения (для чувствительных действий) ---------- */
 function confirmRun(title, text, onOk, okLabel) {
   const ov = document.createElement("div");
   ov.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(6,10,16,.72);display:flex;align-items:center;justify-content:center;padding:24px";
@@ -1347,7 +1349,7 @@ function confirmRun(title, text, onOk, okLabel) {
   ov.querySelector("#cfOk").addEventListener("click", () => { close(); onOk(); });
 }
 
-/* ---------- on-screen keyboard (the device has no physical keyboard) ---------- */
+/* ---------- экранная клавиатура (у прибора нет физической клавиатуры) ---------- */
 const KB = { el: null, target: null, lang: "en", shift: false, mode: "alpha" };
 const KB_LAYOUTS = {
   en: [
@@ -1381,8 +1383,8 @@ function installKeyboard() {
   el.className = "kb hidden";
   document.body.appendChild(el);
   KB.el = el;
-  // Handle keys on pointerdown + preventDefault so the field never loses focus
-  // (resistive touch emits pointer events).
+  // Обрабатываем клавиши на pointerdown + preventDefault, чтобы поле не теряло фокус
+  // (резистивный тач порождает pointer-события).
   el.addEventListener("pointerdown", (e) => {
     const k = e.target.closest("[data-k]");
     if (!k) return;
@@ -1400,7 +1402,7 @@ function kbShow(target) {
   KB.el.classList.remove("hidden");
   document.body.classList.add("kb-open");
   kbRender();
-  setTimeout(() => { try { target.scrollIntoView({ block: "center" }); } catch (e) { /* ignore */ } }, 40);
+  setTimeout(() => { try { target.scrollIntoView({ block: "center" }); } catch (e) { /* игнорируем */ } }, 40);
 }
 function kbHide() {
   if (!KB.el) return;
@@ -1437,7 +1439,7 @@ function kbKey(k) {
   if (k === "__bs") { kbEdit("bs"); return; }
   if (k === "__done") { const t = KB.target; kbHide(); if (t) t.blur(); return; }
   kbEdit("ins", k);
-  if (KB.shift && KB.mode === "alpha") { KB.shift = false; kbRender(); }  // one-shot shift
+  if (KB.shift && KB.mode === "alpha") { KB.shift = false; kbRender(); }  // однократный shift
 }
 
 function kbEdit(op, ch) {
@@ -1452,11 +1454,11 @@ function kbEdit(op, ch) {
     if (s === e && s > 0) s -= 1;
     el.value = el.value.slice(0, s) + el.value.slice(e);
   }
-  try { el.setSelectionRange(s, s); } catch (err) { /* some types disallow */ }
+  try { el.setSelectionRange(s, s); } catch (err) { /* некоторые типы это запрещают */ }
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/* ---------- toast ---------- */
+/* ---------- всплывающее уведомление ---------- */
 let toastTimer;
 function toast(msg) {
   let el = $("#toast");

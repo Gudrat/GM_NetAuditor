@@ -1,7 +1,9 @@
-"""NetAuditor — defensive home-network auditor appliance.
+# Автор: Гудрат Мехдиев
+"""NetAuditor — защитный аудитор домашней сети (устройство-прибор).
 
-Pure standard-library backend (no Flask) so it stays light on a
-Raspberry Pi Zero 2 W and has zero install-time dependencies.
+Бэкенд только на стандартной библиотеке (без Flask), чтобы оставаться лёгким
+на Raspberry Pi Zero 2 W и не требовать зависимостей при установке.
 """
 
+# Версия проекта — единый источник истины для всего проекта.
 __version__ = "0.23.5"

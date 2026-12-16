@@ -1,8 +1,11 @@
-"""Self-contained, print-friendly HTML security report.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Самодостаточный HTML-отчёт о безопасности, пригодный для печати.
 
-Built from the current database state (score, findings, devices) with inline
-CSS so it opens and prints anywhere — no external assets. Served at
-GET /api/report; the user can view it, print it, or save it as PDF.
+Строится из текущего состояния БД (оценка, находки, устройства) со встроенным
+CSS, поэтому открывается и печатается где угодно — без внешних ресурсов.
+Отдаётся по GET /api/report; пользователь может посмотреть его, распечатать или
+сохранить в PDF.
 """
 
 import html
@@ -21,10 +24,12 @@ _CATS = ["Уязвимость", "Пароль", "Опасный сервис", 
 
 
 def _esc(s) -> str:
+    """Экранировать значение для безопасной вставки в HTML (защита от XSS)."""
     return html.escape(str(s or ""))
 
 
 def _grade_color(score: int) -> str:
+    """Цвет для числовой оценки: зелёный/оранжевый/красный по порогам."""
     if score >= 75:
         return "#16a34a"
     if score >= 50:
@@ -63,6 +68,8 @@ _USB_SCRIPT = """<script>
 
 
 def build_html(local: bool = False) -> str:
+    """Собрать полный HTML-отчёт из текущих данных БД. local=True — вид на самом
+    приборе (кнопка сохранения на USB), иначе — кнопка печати/PDF для браузера в сети."""
     sc = db.security_score()
     score, grade, counts = sc["score"], sc["grade"], sc["counts"]
     findings = db.list_findings()
@@ -70,7 +77,7 @@ def build_html(local: bool = False) -> str:
     ip = netinfo.get_lan_ip()
     now = time.strftime("%d.%m.%Y %H:%M")
 
-    # group findings by category, in the usual order
+    # группируем находки по категориям в привычном порядке
     groups = {}
     for f in findings:
         groups.setdefault(f.get("category") or "Прочее", []).append(f)
@@ -96,7 +103,7 @@ def build_html(local: bool = False) -> str:
                 f'<b>{_esc(f.get("title"))}</b><span class="where">{where}</span>'
                 f'</div><div class="f-d">{_esc(f.get("detail"))}</div>'
                 + (f'<div class="f-r"><u>Рекомендация:</u> {_esc(rec)}</div>'
-                   if rec else "")
+                   if rec else "")       # блок рекомендации — только если она есть
                 + "</div>")
         blocks.append(
             f'<h2>{_esc(cat)} <span class="cnt">{len(items)}</span></h2>'
@@ -105,7 +112,7 @@ def build_html(local: bool = False) -> str:
 
     host_rows = []
     for h in sorted(hosts, key=lambda x: db._ip_sort_key(x["ip"])):
-        if not h.get("online"):
+        if not h.get("online"):           # офлайн-хосты в отчёт не включаем
             continue
         name = h.get("name") or h.get("hostname") or ""
         host_rows.append(
@@ -114,10 +121,10 @@ def build_html(local: bool = False) -> str:
     hosts_html = ("".join(host_rows)
                   or "<tr><td colspan=4>Устройства не обнаружены</td></tr>")
 
-    # The toolbar differs by where the viewer is: on the device (kiosk) printing
-    # doesn't work, so we offer «Сохранить на флешку»; from a browser on the LAN
-    # there's no USB, so we offer «Печать / Сохранить в PDF». No «back» button —
-    # the app's bottom nav handles navigation.
+    # Панель инструментов зависит от того, где смотрят отчёт: на приборе (киоск)
+    # печать не работает, поэтому предлагаем «Сохранить на флешку»; из браузера в
+    # сети USB нет, поэтому предлагаем «Печать / Сохранить в PDF». Кнопки «назад»
+    # нет — навигацией занимается нижнее меню приложения.
     if local:
         bar = ('<div class="bar">'
                '<button id="usbSaveBtn" disabled>Сохранить на флешку</button>'

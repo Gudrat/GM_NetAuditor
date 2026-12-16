@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Автор: Гудрат Мехдиев · Версия проекта: см. app/__init__.py -->
 <html lang="ru">
 <head>
   <meta charset="utf-8">
@@ -22,8 +23,8 @@
     </header>
 
     <main id="view"></main>
-    <!-- persistent report frame: loaded once, kept alive so re-opening the
-         «Отчёт» tab is instant; refreshed only after a scan -->
+    <!-- постоянный фрейм отчёта: загружается один раз и держится живым, чтобы
+         повторное открытие вкладки «Отчёт» было мгновенным; обновляется только после скана -->
     <iframe id="reportHost" class="report-frame" title="Отчёт NetAuditor"></iframe>
 
     <nav class="tabbar" id="tabbar"></nav>

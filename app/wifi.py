@@ -1,9 +1,11 @@
-"""Wi-Fi connection management via nmcli.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Управление подключением к Wi-Fi через nmcli.
 
-Lets the appliance join a Wi-Fi network from its own touch UI instead of the
-Raspberry Pi OS settings. The service runs as root, so nmcli can change the
-system connection. This is device self-configuration on the user's own
-network — the user types their own Wi-Fi password on the on-screen keyboard.
+Позволяет прибору присоединиться к сети Wi-Fi со своего сенсорного интерфейса,
+а не из настроек Raspberry Pi OS. Сервис работает от root, поэтому nmcli может
+менять системное подключение. Это самонастройка устройства в собственной сети
+пользователя — он сам вводит свой пароль Wi-Fi на экранной клавиатуре.
 """
 
 import shutil
@@ -13,19 +15,20 @@ NMCLI = shutil.which("nmcli")
 
 
 def available() -> bool:
+    """True, если в системе есть nmcli (значит, Wi-Fi можно настраивать)."""
     return bool(NMCLI)
 
 
 def _split(line: str) -> list[str]:
-    """Split one `nmcli -t` line on unescaped ':' (escaped as '\\:')."""
+    """Разбить одну строку вывода `nmcli -t` по неэкранированным ':' (экранированные — как '\\:')."""
     out, cur, i = [], "", 0
     while i < len(line):
         c = line[i]
-        if c == "\\" and i + 1 < len(line):
+        if c == "\\" and i + 1 < len(line):   # экранированный символ — берём следующий как есть
             cur += line[i + 1]
             i += 2
             continue
-        if c == ":":
+        if c == ":":                           # разделитель полей
             out.append(cur)
             cur = ""
             i += 1
@@ -37,6 +40,7 @@ def _split(line: str) -> list[str]:
 
 
 def _run(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess | None:
+    """Запустить nmcli с аргументами; None, если nmcli нет или запуск не удался."""
     if not NMCLI:
         return None
     try:
@@ -47,7 +51,7 @@ def _run(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess | No
 
 
 def status() -> dict:
-    """The current Wi-Fi connection, if any."""
+    """Текущее подключение Wi-Fi, если есть: {connected, ssid, signal, ip}."""
     out = {"connected": False, "ssid": "", "signal": 0, "ip": ""}
     if not NMCLI:
         return out
@@ -55,7 +59,7 @@ def status() -> dict:
     if r:
         for line in r.stdout.splitlines():
             f = _split(line)
-            if len(f) >= 3 and f[0] == "yes" and f[1]:
+            if len(f) >= 3 and f[0] == "yes" and f[1]:   # активная сеть с непустым SSID
                 out["ssid"] = f[1]
                 out["signal"] = int(f[2]) if f[2].isdigit() else 0
                 out["connected"] = True
@@ -63,7 +67,7 @@ def status() -> dict:
     r = _run(["-t", "-f", "IP4.ADDRESS", "dev", "show"], timeout=10)
     if r:
         for line in r.stdout.splitlines():
-            if line.startswith("IP4.ADDRESS") and ":" in line:
+            if line.startswith("IP4.ADDRESS") and ":" in line:   # строка с IPv4-адресом
                 ip = line.split(":", 1)[1].split("/")[0].strip()
                 if ip:
                     out["ip"] = ip
@@ -72,7 +76,7 @@ def status() -> dict:
 
 
 def scan() -> list[dict]:
-    """Nearby networks, deduped by SSID, strongest signal first."""
+    """Соседние сети, без дублей по SSID, сильнейший сигнал первым."""
     if not NMCLI:
         return []
     _run(["dev", "wifi", "rescan"], timeout=30)
@@ -83,7 +87,7 @@ def scan() -> list[dict]:
     best: dict[str, dict] = {}
     for line in r.stdout.splitlines():
         f = _split(line)
-        if len(f) < 4 or not f[1]:
+        if len(f) < 4 or not f[1]:         # неполная строка или пустой SSID — пропуск
             continue
         active, ssid, sig, sec = f[0], f[1], f[2], f[3]
         try:
@@ -92,20 +96,20 @@ def scan() -> list[dict]:
             signal = 0
         secured = bool(sec and sec not in ("", "--"))
         cur = best.get(ssid)
-        if cur is None or signal > cur["signal"]:
+        if cur is None or signal > cur["signal"]:   # оставляем самый сильный экземпляр SSID
             best[ssid] = {"ssid": ssid, "signal": signal,
                           "secured": secured, "active": active == "yes"}
     return sorted(best.values(), key=lambda n: n["signal"], reverse=True)
 
 
 def connect(ssid: str, password: str = "") -> dict:
-    """Join a network. Returns {ok, error}."""
+    """Подключиться к сети. Возвращает {ok, error}."""
     if not NMCLI:
         return {"ok": False, "error": "nmcli недоступен"}
     if not ssid:
         return {"ok": False, "error": "не указана сеть"}
     cmd = ["dev", "wifi", "connect", ssid]
-    if password:
+    if password:                           # пароль добавляем, только если он задан
         cmd += ["password", password]
     r = _run(cmd, timeout=50)
     if r is None:

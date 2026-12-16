@@ -1,7 +1,9 @@
-"""Standard-library HTTP server: serves the touch web UI and the JSON API.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""HTTP-сервер на стандартной библиотеке: отдаёт сенсорный веб-интерфейс и JSON API.
 
-Bound to 0.0.0.0 so the same interface is reachable from the device's own
-screen (kiosk) and from any browser on the LAN by http://<device-ip>:<port>.
+Слушает 0.0.0.0, поэтому один и тот же интерфейс доступен и с экрана самого
+прибора (киоск), и из любого браузера в локальной сети по http://<ip-прибора>:<порт>.
 """
 
 import json
@@ -32,12 +34,13 @@ _CTYPES = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "NetAuditor"
 
-    def log_message(self, *args):  # keep the console quiet
+    def log_message(self, *args):  # не засоряем консоль логами запросов
         pass
 
-    # -- helpers -------------------------------------------------------------
+    # -- вспомогательные методы ----------------------------------------------
 
     def _send_json(self, obj, code=200):
+        """Отправить ответ JSON (без кэширования)."""
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -47,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_file(self, path):
+        """Отдать файл с диска с типом содержимого по расширению; 404, если его нет."""
         ext = os.path.splitext(path)[1].lower()
         try:
             with open(path, "rb") as f:
@@ -61,6 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_html(self, text, code=200):
+        """Отправить ответ HTML (без кэширования)."""
         body = text.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -70,25 +75,27 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _read_json(self):
+        """Прочитать и разобрать JSON-тело запроса; {} при пустом/битом/слишком большом теле."""
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length <= 0:
             return {}
-        if length > 1_000_000:        # nothing we accept is near 1 MB; refuse
-            self.close_connection = True   # don't read a huge body into RAM
+        if length > 1_000_000:        # ничего из принимаемого не близко к 1 МБ — отвергаем
+            self.close_connection = True   # не читаем огромное тело в память
             return {}
         try:
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return {}
 
-    # -- auth ----------------------------------------------------------------
+    # -- аутентификация ------------------------------------------------------
 
     def _client_is_local(self):
+        """True, если запрос пришёл с самого прибора (loopback-адрес)."""
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
     def _authed(self):
-        """Local clients (the on-device kiosk) are always trusted; anyone else
-        on the LAN must present the PIN cookie."""
+        """Локальные клиенты (киоск на приборе) доверенные всегда; остальным в сети
+        нужно предъявить cookie с PIN."""
         if self._client_is_local():
             return True
         try:
@@ -98,9 +105,10 @@ class Handler(BaseHTTPRequestHandler):
         tok = ck["na_auth"].value if "na_auth" in ck else ""
         return bool(tok) and tok == db.get_api_pin()
 
-    # -- routing -------------------------------------------------------------
+    # -- маршрутизация -------------------------------------------------------
 
     def do_GET(self):
+        """Маршрут GET: главная страница, защищённое API или статический файл из web/."""
         path = urlparse(self.path).path
         if path == "/" or path == "/index.html":
             self._send_file(os.path.join(WEB_DIR, "index.html"))
@@ -111,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._api_get(path)
             return
-        # static files under web/, path-traversal safe
+        # статические файлы из web/, защита от выхода за каталог (path traversal)
         rel = path.lstrip("/")
         full = os.path.normpath(os.path.join(WEB_DIR, rel))
         if full.startswith(os.path.abspath(WEB_DIR)) and os.path.isfile(full):
@@ -120,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        """Маршрут POST: вход по PIN, затем (только для авторизованных) действия API."""
         path = urlparse(self.path).path
         if path == "/api/auth":
             data = self._read_json()
@@ -155,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
             points = data.get("points") or []
             w = float(data.get("screen", [0, 0])[0] or 0)
             h = float(data.get("screen", [0, 0])[1] or 0)
-            if not points or w <= 0 or h <= 0:
+            if not points or w <= 0 or h <= 0:   # без точек или размеров калибровать нечем
                 self._send_json({"error": "нет точек калибровки"}, 400)
                 return
             try:
@@ -175,12 +184,12 @@ class Handler(BaseHTTPRequestHandler):
             kind = (data.get("kind") or "click").strip()
             gate = {"click": "sound_click", "done": "sound_done",
                     "boot": "sound_boot"}.get(kind)
-            enabled = bool(gate and db.get_settings().get(gate))
+            enabled = bool(gate and db.get_settings().get(gate))   # звук включён в настройках?
             ok = hw.beep(kind) if enabled else False
             self._send_json({"ok": ok, "enabled": enabled})
             return
         if path == "/api/reboot":
-            # Appliance self-reboot (service runs as root). Fire and forget.
+            # Самостоятельная перезагрузка прибора (сервис работает от root). Запуск без ожидания.
             try:
                 subprocess.Popen(["reboot"])
                 self._send_json({"ok": True})
@@ -208,8 +217,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
             cat = (data.get("category") or "").strip() or None
             db.clear_findings(cat)
-            # clearing MITM history re-arms the gateway-MAC baseline (e.g. after
-            # the user legitimately replaced their router)
+            # очистка истории MITM заново берёт эталон MAC шлюза (например, после
+            # того как пользователь законно сменил роутер)
             if cat in (None, "MITM"):
                 db.set_state("gw_mac_baseline", "")
             self._send_json({"ok": True})
@@ -237,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"error": "not found"}, 404)
 
     def _api_get(self, path):
+        """Обработать защищённые GET-запросы API (сведения, данные, статусы)."""
         if path == "/api/info":
             ip = netinfo.get_lan_ip()
             info = {
@@ -249,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
                 "nmap": bool(scanner.NMAP),
                 "wifi": bool(scanner.NMCLI),
             }
-            if self._client_is_local():   # PIN shown only on the device's screen
+            if self._client_is_local():   # PIN показываем только на экране прибора
                 info["pin"] = db.get_api_pin()
             self._send_json(info)
         elif path == "/api/settings":
@@ -295,9 +305,9 @@ import threading
 
 
 def _usb_storage():
-    """Detect a removable USB mass-storage device, and its mount point if any.
-    Reads sysfs so it works without udisks/auto-mount: a plugged stick shows up
-    as /sys/block/sd* with removable=1 and a non-zero size."""
+    """Найти подключённую съёмную USB-флешку и её точку монтирования, если есть.
+    Читает sysfs, поэтому работает без udisks/автомонтирования: вставленная
+    флешка видна как /sys/block/sd* с removable=1 и ненулевым размером."""
     info = {"present": False, "name": "", "mount": ""}
     base = "/sys/block"
     try:
@@ -305,14 +315,14 @@ def _usb_storage():
     except OSError:
         return info
     for dev in devs:
-        if not dev.startswith("sd"):
+        if not dev.startswith("sd"):       # не SCSI/USB-диск — пропускаем
             continue
         try:
             with open(os.path.join(base, dev, "removable")) as f:
-                if f.read().strip() != "1":
+                if f.read().strip() != "1":   # не съёмное устройство
                     continue
             with open(os.path.join(base, dev, "size")) as f:
-                if int((f.read().strip() or "0")) <= 0:
+                if int((f.read().strip() or "0")) <= 0:   # нулевой размер — нет носителя
                     continue
         except (OSError, ValueError):
             continue
@@ -332,7 +342,7 @@ def _usb_storage():
 
 
 def _first_partition(dev):
-    """First partition dir under the block device (sda -> sda1), else the disk."""
+    """Первый раздел блочного устройства (sda -> sda1), иначе сам диск."""
     base = "/sys/block/" + dev
     try:
         parts = sorted(p for p in os.listdir(base) if p.startswith(dev))
@@ -344,18 +354,19 @@ def _first_partition(dev):
 
 
 def _save_report_to_usb():
-    """Write the current HTML report straight onto the USB stick plugged into
-    the appliance (the on-device print dialog doesn't work on the cog kiosk).
-    If the stick isn't auto-mounted, mount its first partition read-write to a
-    scratch dir, write, sync, then unmount so it's safe to pull. User-initiated
-    (button press), local device only — no network exposure."""
+    """Записать текущий HTML-отчёт прямо на вставленную в прибор USB-флешку
+    (диалог печати на киоске cog не работает). Если флешка не смонтирована
+    автоматически — монтируем её первый раздел на запись во временный каталог,
+    пишем, сбрасываем на диск и размонтируем, чтобы её можно было безопасно
+    извлечь. Запускается пользователем (нажатием кнопки), только локально на
+    приборе — наружу в сеть ничего не уходит."""
     info = _usb_storage()
     if not info["present"]:
         return {"ok": False, "error": "USB-флешка не обнаружена"}
     mount = info["mount"]
     mounted_by_us = False
     try:
-        if not mount:
+        if not mount:                      # флешка не смонтирована — монтируем сами
             part = _first_partition(info["name"])
             mount = "/mnt/netauditor_usb"
             os.makedirs(mount, exist_ok=True)
@@ -374,27 +385,27 @@ def _save_report_to_usb():
     except Exception as e:
         return {"ok": False, "error": str(e)[:150]}
     finally:
-        if mounted_by_us:
+        if mounted_by_us:                  # размонтируем только то, что сами смонтировали
             try:
                 subprocess.run(["umount", mount], capture_output=True, timeout=25)
             except Exception:
                 pass
 
 
-_MAX_WORKERS = 24   # cap concurrent request threads so a burst can't exhaust the
-                    # 512 MB Pi; extra connections queue briefly instead
+_MAX_WORKERS = 24   # ограничиваем число потоков-обработчиков, чтобы всплеск запросов не
+                    # исчерпал 512 МБ Pi; лишние соединения кратко ждут в очереди
 
 
 class _BoundedServer(ThreadingHTTPServer):
-    daemon_threads = True            # don't let request threads block shutdown
+    daemon_threads = True            # потоки запросов не должны мешать остановке
     _sem = threading.BoundedSemaphore(_MAX_WORKERS)
 
     def process_request(self, request, client_address):
-        self._sem.acquire()          # backpressure in the accept loop
+        self._sem.acquire()          # создаём обратное давление в цикле приёма соединений
         try:
             super().process_request(request, client_address)
         except Exception:
-            self._sem.release()      # thread never started — don't leak a slot
+            self._sem.release()      # поток не стартовал — не теряем слот
             raise
 
     def process_request_thread(self, request, client_address):
@@ -405,7 +416,8 @@ class _BoundedServer(ThreadingHTTPServer):
 
 
 def serve(host="0.0.0.0", port=8080):
-    scheduler.start()  # periodic scans + notifications (opt-in via settings)
+    """Запустить планировщик и HTTP-сервер и обслуживать запросы до остановки."""
+    scheduler.start()  # периодические сканы + уведомления (включаются в настройках)
     httpd = _BoundedServer((host, port), Handler)
     ip = netinfo.get_lan_ip()
     print(f"NetAuditor v{__version__}  —  nmap: {'yes' if scanner.NMAP else 'MOCK'}")
@@ -413,7 +425,7 @@ def serve(host="0.0.0.0", port=8080):
     print(f"  on LAN:     http://{ip}:{port}")
     try:
         if db.get_settings().get("sound_boot"):
-            hw.beep("boot")            # audible "system is up"
+            hw.beep("boot")            # звуковой сигнал «система запущена»
     except Exception:
         pass
     try:
