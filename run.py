@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""NetAuditor entry point.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Точка входа NetAuditor.
 
-Usage:
+Использование:
     python3 run.py [--port 8080] [--db data/netauditor.sqlite]
 """
 
@@ -12,7 +14,8 @@ from app import db, server
 
 
 def main():
-    ap = argparse.ArgumentParser(description="NetAuditor — home-network auditor")
+    """Разобрать аргументы командной строки, открыть БД и запустить веб-сервер."""
+    ap = argparse.ArgumentParser(description="NetAuditor — аудитор домашней сети")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--db", default=os.path.join("data", "netauditor.sqlite"))

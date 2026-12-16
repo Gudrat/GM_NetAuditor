@@ -1,0 +1,108 @@
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Детекция изменений относительно сохранённого эталона."""
+
+import base64
+import hashlib
+import http.client
+import http.cookiejar
+import ipaddress
+import json
+import random
+import secrets
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+
+from .. import db, hw, log, netinfo, oui
+from ._core import _set
+from .discovery import _classify_hosts, _discover_all
+from .ports_services import _scan_ports
+
+# ---- детекция изменений (относительно сохранённого эталона) ------------------
+
+def _changes_scan(jid: str, target: str | None = None) -> None:
+    subnet = target or netinfo.guess_subnet()
+    _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=10)
+    _discover_all(target, jid)
+    _set(jid, step="Сканирование портов…", progress=45)
+    _scan_ports(jid, None, fast=True)  # только открытые порты — легко для прибора
+    _classify_hosts()
+    _set(jid, step="Сравнение с базовой линией…", progress=90)
+
+    current = _snapshot()
+    db.clear_findings("Изменение")
+    raw = db.get_state("baseline")
+    if not raw:
+        db.set_state("baseline", json.dumps(current))
+        db.add_finding(
+            None, "info", "Изменение", "Базовая линия сети сохранена",
+            f"Запомнено устройств: {len(current['hosts'])}. "
+            "Повторный запуск покажет, что изменилось.",
+            "Запускайте периодически, чтобы замечать чужие устройства и новые порты.")
+        _set(jid, summary=f"База сохранена: {len(current['hosts'])} устройств")
+        return
+
+    try:
+        base = json.loads(raw)
+    except (ValueError, TypeError):
+        base = {"hosts": {}, "services": {}}
+    n = _diff_findings(base, current)
+    db.set_state("baseline", json.dumps(current))  # продвигаем эталон вперёд
+    _set(jid, summary=(f"Изменений: {n}" if n else "Изменений нет"))
+
+
+def _snapshot() -> dict:
+    hosts = {h["ip"]: {"mac": h.get("mac"), "hostname": h.get("hostname")}
+             for h in db.list_hosts()}
+    services: dict[str, list[int]] = {}
+    for s in db.list_services():
+        services.setdefault(s["ip"], []).append(s["port"])
+    services = {ip: sorted(set(ports)) for ip, ports in services.items()}
+    return {"hosts": hosts, "services": services}
+
+
+def _diff_findings(base: dict, cur: dict) -> int:
+    added = 0
+    base_hosts = set(base.get("hosts", {}))
+    cur_hosts = set(cur.get("hosts", {}))
+
+    for ip in sorted(cur_hosts - base_hosts):
+        info = cur["hosts"][ip]
+        name = f" ({info['hostname']})" if info.get("hostname") else ""
+        mac = f", MAC {info['mac']}" if info.get("mac") else ""
+        db.add_finding(
+            ip, "medium", "Изменение", "Новое устройство в сети",
+            f"Появилось устройство {ip}{name}{mac}.",
+            "Убедитесь, что это ваше устройство; чужое — заблокируйте на роутере.")
+        added += 1
+
+    for ip in sorted(base_hosts - cur_hosts):
+        db.add_finding(
+            ip, "info", "Изменение", "Устройство пропало из сети",
+            f"{ip} больше не отвечает.", "Норма, если устройство выключено.")
+        added += 1
+
+    base_s, cur_s = base.get("services", {}), cur.get("services", {})
+    for ip in sorted(cur_hosts & base_hosts):
+        new_ports = set(cur_s.get(ip, [])) - set(base_s.get(ip, []))
+        for port in sorted(new_ports):
+            db.add_finding(
+                ip, "medium", "Изменение", f"Новый открытый порт {port}",
+                f"На {ip} открылся порт {port}, которого раньше не было.",
+                "Проверьте, что сервис запущен вами; незнакомый порт может быть "
+                "признаком вредоноса.")
+            added += 1
+    return added
+
+__all__ = ['_changes_scan', '_diff_findings', '_snapshot']

@@ -1,8 +1,11 @@
-"""In-memory ring buffer of scan log lines, also echoed to stdout (journald).
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Кольцевой буфер строк журнала сканирования в памяти, с дублированием в stdout (journald).
 
-Gives a visible trace of what a scan actually did — which host/port it probed,
-what it found there, and why it skipped a panel — so behaviour can be checked
-on devices other than the one it was first tested on. Never logs passwords.
+Даёт наглядный след того, что реально делал скан — какой хост/порт проверял,
+что там нашёл и почему пропустил модуль, — чтобы поведение можно было проверять
+и на других устройствах, а не только на том, где его отлаживали впервые.
+Пароли в журнал никогда не пишутся.
 """
 
 import threading
@@ -14,6 +17,7 @@ _LOCK = threading.Lock()
 
 
 def log(msg: str, cat: str = "") -> None:
+    """Добавить строку в журнал (метка времени + категория) и вывести её в stdout."""
     ts = time.strftime("%H:%M:%S")
     with _LOCK:
         _LINES.append({"t": ts, "cat": cat, "msg": str(msg)})
@@ -21,11 +25,13 @@ def log(msg: str, cat: str = "") -> None:
 
 
 def recent(n: int = 300) -> list[dict]:
+    """Вернуть последние n строк журнала."""
     with _LOCK:
         items = list(_LINES)
     return items[-max(1, n):]
 
 
 def clear() -> None:
+    """Очистить журнал."""
     with _LOCK:
         _LINES.clear()

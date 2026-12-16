@@ -1,8 +1,11 @@
-"""Self-contained, print-friendly HTML security report.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Самодостаточный HTML-отчёт о безопасности, пригодный для печати.
 
-Built from the current database state (score, findings, devices) with inline
-CSS so it opens and prints anywhere — no external assets. Served at
-GET /api/report; the user can view it, print it, or save it as PDF.
+Строится из текущего состояния БД (оценка, находки, устройства) со встроенным
+CSS, поэтому открывается и печатается где угодно — без внешних ресурсов.
+Отдаётся по GET /api/report; пользователь может посмотреть его, распечатать или
+сохранить в PDF.
 """
 
 import html
@@ -16,15 +19,17 @@ _SEV = {
     "low": ("Низкое", "#0284c7"),
     "info": ("Инфо", "#475569"),
 }
-_CATS = ["Уязвимость", "Пароль", "Опасный сервис", "Роутер", "Wi-Fi",
-         "Deauth", "MITM", "Изменение"]
+_CATS = ["Уязвимость", "Пароль", "Опасный сервис", "IoT", "SNMP", "Роутер", "Wi-Fi",
+         "Deauth", "MITM", "Устройство", "Принтеры", "DNS", "UDP", "Изменение"]
 
 
 def _esc(s) -> str:
+    """Экранировать значение для безопасной вставки в HTML (защита от XSS)."""
     return html.escape(str(s or ""))
 
 
 def _grade_color(score: int) -> str:
+    """Цвет для числовой оценки: зелёный/оранжевый/красный по порогам."""
     if score >= 75:
         return "#16a34a"
     if score >= 50:
@@ -32,7 +37,39 @@ def _grade_color(score: int) -> str:
     return "#dc2626"
 
 
-def build_html() -> str:
+_USB_SCRIPT = """<script>
+(function(){
+  var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
+  function poll(){
+    fetch('/api/usb').then(function(r){return r.json();}).then(function(u){
+      var present = !!(u && u.present);
+      b.disabled = !present;
+      if(present){
+        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
+        h.className='usb-hint ok';
+      } else {
+        h.textContent='USB-флешка не вставлена';
+        h.className='usb-hint';
+      }
+    }).catch(function(){});
+  }
+  b.addEventListener('click', function(){
+    if(b.disabled) return;
+    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
+    fetch('/api/report/save', {method:'POST'}).then(function(r){return r.json();}).then(function(res){
+      if(res && res.ok){ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }
+      else { h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }
+      setTimeout(poll, 1500);
+    }).catch(function(){ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); });
+  });
+  poll(); setInterval(poll, 4000);
+})();
+</script>"""
+
+
+def build_html(local: bool = False) -> str:
+    """Собрать полный HTML-отчёт из текущих данных БД. local=True — вид на самом
+    приборе (кнопка сохранения на USB), иначе — кнопка печати/PDF для браузера в сети."""
     sc = db.security_score()
     score, grade, counts = sc["score"], sc["grade"], sc["counts"]
     findings = db.list_findings()
@@ -40,7 +77,7 @@ def build_html() -> str:
     ip = netinfo.get_lan_ip()
     now = time.strftime("%d.%m.%Y %H:%M")
 
-    # group findings by category, in the usual order
+    # группируем находки по категориям в привычном порядке
     groups = {}
     for f in findings:
         groups.setdefault(f.get("category") or "Прочее", []).append(f)
@@ -66,7 +103,7 @@ def build_html() -> str:
                 f'<b>{_esc(f.get("title"))}</b><span class="where">{where}</span>'
                 f'</div><div class="f-d">{_esc(f.get("detail"))}</div>'
                 + (f'<div class="f-r"><u>Рекомендация:</u> {_esc(rec)}</div>'
-                   if rec else "")
+                   if rec else "")       # блок рекомендации — только если она есть
                 + "</div>")
         blocks.append(
             f'<h2>{_esc(cat)} <span class="cnt">{len(items)}</span></h2>'
@@ -75,7 +112,7 @@ def build_html() -> str:
 
     host_rows = []
     for h in sorted(hosts, key=lambda x: db._ip_sort_key(x["ip"])):
-        if not h.get("online"):
+        if not h.get("online"):           # офлайн-хосты в отчёт не включаем
             continue
         name = h.get("name") or h.get("hostname") or ""
         host_rows.append(
@@ -83,6 +120,22 @@ def build_html() -> str:
             f"<td>{_esc(h.get('vendor'))}</td><td>{_esc(name)}</td></tr>")
     hosts_html = ("".join(host_rows)
                   or "<tr><td colspan=4>Устройства не обнаружены</td></tr>")
+
+    # Панель инструментов зависит от того, где смотрят отчёт: на приборе (киоск)
+    # печать не работает, поэтому предлагаем «Сохранить на флешку»; из браузера в
+    # сети USB нет, поэтому предлагаем «Печать / Сохранить в PDF». Кнопки «назад»
+    # нет — навигацией занимается нижнее меню приложения.
+    if local:
+        bar = ('<div class="bar">'
+               '<button id="usbSaveBtn" disabled>Сохранить на флешку</button>'
+               '<span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>'
+               '</div>')
+        usb_script = _USB_SCRIPT
+    else:
+        bar = ('<div class="bar">'
+               '<button onclick="window.print()">Печать / Сохранить в PDF</button>'
+               '</div>')
+        usb_script = ""
 
     return f"""<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
@@ -132,12 +185,7 @@ def build_html() -> str:
   @media print {{ body {{ padding: 0; }} .f {{ break-inside: avoid; }}
     .bar {{ display: none; }} }}
 </style></head><body>
-<div class="bar">
-  <a class="primary" href="/index.html">← Назад к прибору</a>
-  <button onclick="window.print()">Печать / Сохранить в PDF</button>
-  <button id="usbSaveBtn" disabled>Сохранить на флешку</button>
-  <span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>
-</div>
+{bar}
 <header>
   <div><h1>NetAuditor — отчёт о безопасности сети</h1>
     <div class="sub">Сеть {_esc(netinfo.guess_subnet(ip))} · прибор {_esc(ip)}
@@ -154,32 +202,5 @@ def build_html() -> str:
 <th>Имя</th></tr></thead><tbody>{hosts_html}</tbody></table>
 <footer>Сформировано NetAuditor v{_esc(__version__)} · {now}.
 Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
-<script>
-(function(){{
-  var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
-  function poll(){{
-    fetch('/api/usb').then(function(r){{return r.json();}}).then(function(u){{
-      var present = !!(u && u.present);
-      b.disabled = !present;
-      if(present){{
-        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
-        h.className='usb-hint ok';
-      }} else {{
-        h.textContent='USB-флешка не вставлена';
-        h.className='usb-hint';
-      }}
-    }}).catch(function(){{}});
-  }}
-  b.addEventListener('click', function(){{
-    if(b.disabled) return;
-    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
-    fetch('/api/report/save', {{method:'POST'}}).then(function(r){{return r.json();}}).then(function(res){{
-      if(res && res.ok){{ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }}
-      else {{ h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }}
-      setTimeout(poll, 1500);
-    }}).catch(function(){{ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); }});
-  }});
-  poll(); setInterval(poll, 4000);
-}})();
-</script>
+{usb_script}
 </body></html>"""

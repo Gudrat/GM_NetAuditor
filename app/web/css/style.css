@@ -1,3 +1,5 @@
+/* Автор: Гудрат Мехдиев */
+/* Версия проекта: см. app/__init__.py */
 :root {
   --bg: #0b1017;
   --bg2: #0e1626;
@@ -32,7 +34,7 @@ body {
 
 #app { display: flex; flex-direction: column; height: 100vh; }
 
-/* ---- top bar ---- */
+/* ---- верхняя панель ---- */
 .topbar {
   display: flex; align-items: center; gap: 16px;
   padding: 10px 18px;
@@ -55,7 +57,7 @@ body {
   color: var(--muted); font-variant-numeric: tabular-nums; }
 .batt:empty { display: none; }
 
-/* ---- main view ---- */
+/* ---- основная область ---- */
 main {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -64,7 +66,7 @@ main {
 }
 .wrap { max-width: 1100px; margin: 0 auto; }
 
-/* ---- hero scan button ---- */
+/* ---- главная кнопка сканирования ---- */
 .hero {
   display: flex; align-items: center; gap: 16px;
   background: linear-gradient(135deg, #1d4ed8, #0ea5e9);
@@ -79,7 +81,7 @@ main {
 .hero .ic { width: 30px; height: 30px; display: inline-flex; }
 .hero .sub { display: block; font-size: 13px; font-weight: 500; opacity: .85; margin-top: 2px; }
 
-/* scan button where ONLY the icon is the tap target (avoid accidental scans) */
+/* кнопка скана, где цель нажатия ТОЛЬКО иконка (чтобы не запустить скан случайно) */
 .hero-iconclick { cursor: default; }
 .hero-iconclick:active { transform: none; }
 .scan-hit { cursor: pointer; padding: 7px; box-sizing: content-box;
@@ -90,7 +92,20 @@ main {
 .hero.is-disabled .scan-hit { cursor: default; background: rgba(255,255,255,.08); }
 .hero.is-disabled .scan-hit:active { transform: none; }
 
-/* module action row: [Пересканировать][Очистить историю] */
+/* ряд кнопок скана на дашборде: [Сканировать сеть][Полное сканирование] */
+.scan-row { display: flex; align-items: stretch; gap: 10px; }
+.scan-row .hero { width: auto; }
+.scan-main { flex: 1 1 64%; min-width: 0; }
+.scan-full {
+  flex: 0 0 30%; min-width: 0; padding: 14px 14px;
+  font-size: 15px; gap: 10px;
+  background: linear-gradient(135deg, #b45309, #f97316);
+  box-shadow: 0 10px 30px rgba(249,115,22,.28);
+}
+.scan-full .ic { width: 24px; height: 24px; }
+.scan-full .scan-hit { padding: 6px; }
+
+/* ряд действий модуля: [Пересканировать][Очистить историю] */
 .mod-actions { display: flex; align-items: stretch; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
 .mod-actions .hero { flex: 1 1 60%; width: auto; }
 .btn-sec {
@@ -102,10 +117,10 @@ main {
 }
 .btn-sec:active { transform: translateY(1px) scale(.995); }
 .btn-sec .ic { width: 22px; height: 22px; display: inline-flex; color: var(--muted); }
-/* standalone "clear list" button at the top of the Devices page */
+/* отдельная кнопка «очистить список» вверху страницы «Устройства» */
 .dev-clear { display: inline-flex; flex: 0 0 auto; min-width: 0; margin: 0 0 14px; padding: 12px 18px; }
 
-/* security score card (dashboard) */
+/* карточка оценки безопасности (дашборд) */
 .scorecard {
   background: var(--surface2); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px;
@@ -124,9 +139,10 @@ main {
   border-radius: 7px; padding: 2px 9px;
 }
 .spark { width: 100%; height: 42px; display: block; }
-.sc-report { flex: none; width: 100%; padding: 12px; font-size: 15px; }
+.report-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; display: none; }
+.report-frame.show { display: block; }
 
-/* ---- internet speed panel (gauges + bars + trend) ---- */
+/* ---- панель скорости интернета (датчики + полосы + динамика) ---- */
 .spd-panel {
   background: var(--surface2); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px;
@@ -156,20 +172,24 @@ main {
 .spd-hist { width: 100%; height: 92px; display: block; }
 .spd-when { font-size: 12px; color: var(--muted); text-align: right; }
 
-/* progress */
+/* прогресс */
 .progress { margin: 14px 2px 4px; }
 .progress .bar { height: 10px; border-radius: 8px; background: var(--surface2); overflow: hidden; }
-.progress .fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--sky), var(--green)); transition: width .4s ease; }
-.progress .lbl { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.progress .fill { position: relative; height: 100%; width: 0; overflow: hidden; background: linear-gradient(90deg, var(--sky), var(--green)); transition: width .4s ease; }
+/* Подсветка хода: полоса продолжает двигаться, даже пока % стоит на медленном
+   модуле, поэтому полный скан никогда не выглядит зависшим. */
+.progress .fill::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.4), transparent); animation: scanshimmer 1.1s linear infinite; }
+@keyframes scanshimmer { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
+.progress .lbl { font-size: 14px; color: var(--text); font-weight: 600; margin-top: 8px; }
 
-/* ---- module list (row = inert; only the left plate is tappable) ---- */
+/* ---- список модулей (строка неактивна; нажимается только левая плашка) ---- */
 .modlist { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 .row {
   display: flex; align-items: center; gap: 14px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 10px 14px 10px 10px;
 }
-/* the only tap target */
+/* единственная цель нажатия */
 .row-hit {
   flex: 0 0 auto; border: none; cursor: pointer; font-family: inherit;
   width: 62px; height: 62px; border-radius: 14px;
@@ -197,7 +217,7 @@ main {
 }
 .row-badge.soon { background: var(--surface2); color: var(--muted); font-weight: 600; }
 
-/* ---- lists / tables ---- */
+/* ---- списки / таблицы ---- */
 .section-title { font-size: 15px; color: var(--muted); margin: 6px 2px 12px; display:flex; align-items:center; gap:8px; }
 .section-title svg { width: 20px; height: 20px; flex: 0 0 auto; }
 .card {
@@ -213,7 +233,7 @@ main {
 .pill { display:inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .pill.new { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
 
-/* findings severity */
+/* важность находок */
 .card.sev { border-left: 4px solid var(--info); }
 .card.sev.high { border-left-color: var(--high); }
 .card.sev.medium { border-left-color: var(--medium); }
@@ -231,7 +251,7 @@ main {
 .info-row b { font-weight: 700; }
 .addr { font-size: 22px; font-weight: 800; color: var(--sky); font-variant-numeric: tabular-nums; }
 
-/* ---- device card extras ---- */
+/* ---- доп. элементы карточки устройства ---- */
 .card.dev .lead { position: relative; }
 .odot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface); }
 .odot.on { background: var(--green); }
@@ -242,7 +262,7 @@ main {
 .dev-edit:active { transform: scale(.93); }
 .dev-edit svg { width: 18px; height: 18px; }
 
-/* ---- settings ---- */
+/* ---- настройки ---- */
 .set-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
 .set-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin-bottom: 6px; color: var(--text); }
 .set-head svg { width: 20px; height: 20px; color: var(--sky); }
@@ -265,18 +285,18 @@ main {
 .set-msg.ok { color: var(--green); }
 .set-msg.err { color: var(--red); }
 
-/* ---- module page ---- */
+/* ---- страница модуля ---- */
 .mod-top { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
 .mod-back { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .mod-back svg { width: 22px; height: 22px; transform: rotate(180deg); }
 .mod-back:active { transform: scale(.93); }
 
-/* ---- stop scanning button ---- */
+/* ---- кнопка остановки сканирования ---- */
 .stopbtn { margin-top: 10px; width: 100%; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line)); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); font-weight: 700; font-size: 15px; font-family: inherit; cursor: pointer; }
 .stopbtn:active { transform: scale(.99); }
 .stopbtn:disabled { opacity: .6; cursor: default; }
 
-/* ---- bottom tab bar ---- */
+/* ---- нижняя панель вкладок ---- */
 .tabbar {
   flex: 0 0 auto; display: flex; border-top: 1px solid var(--line);
   background: linear-gradient(0deg, rgba(255,255,255,.03), rgba(255,255,255,0));
@@ -289,8 +309,9 @@ main {
 .tab svg { width: 22px; height: 22px; }
 .tab.active { color: var(--sky); }
 .tab.active svg { filter: drop-shadow(0 0 6px rgba(56,189,248,.5)); }
+.tab.disabled { opacity: .35; pointer-events: none; }
 
-/* ---- findings grouped by category ---- */
+/* ---- находки, сгруппированные по категории ---- */
 .find-group { margin-bottom: 18px; }
 .find-head {
   display: flex; align-items: center; gap: 8px;
@@ -299,7 +320,7 @@ main {
 }
 .find-head svg { width: 18px; height: 18px; }
 
-/* ---- ports page ---- */
+/* ---- страница портов ---- */
 .ports-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .port-chip {
   display: inline-flex; align-items: baseline; gap: 5px;
@@ -308,7 +329,7 @@ main {
 }
 .port-chip i { font-style: normal; font-weight: 500; font-size: 12px; color: var(--muted); }
 
-/* ---- password table (settings) ---- */
+/* ---- таблица паролей (настройки) ---- */
 .pw-head, .pw-row { display: grid; grid-template-columns: 1fr 1fr 1fr 42px; gap: 8px; align-items: center; }
 .pw-head { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
 .pw-row { margin-bottom: 8px; }
@@ -328,7 +349,7 @@ main {
 }
 .pw-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
 
-/* ---- on-screen keyboard ---- */
+/* ---- экранная клавиатура ---- */
 .kb {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 95;
   background: #0c1420; border-top: 1px solid var(--line);
@@ -352,7 +373,7 @@ main {
 .kb-done { background: var(--green); color: #04121f; }
 body.kb-open #view { padding-bottom: 240px; }
 
-/* ---- Wi-Fi connect page ---- */
+/* ---- страница подключения Wi-Fi ---- */
 .wifi-status {
   display: flex; align-items: center; gap: 12px;
   background: var(--surface); border: 1px solid var(--line);
@@ -387,7 +408,7 @@ body.kb-open #view { padding-bottom: 240px; }
   border: 1px solid var(--line); border-radius: 9px; padding: 12px; font: inherit; font-size: 16px;
 }
 
-/* ---- scan log ---- */
+/* ---- журнал сканирования ---- */
 .logbox {
   background: var(--bg2); border: 1px solid var(--line); border-radius: 12px;
   padding: 10px 12px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -403,7 +424,7 @@ body.kb-open #view { padding-bottom: 240px; }
 }
 .log-msg { color: var(--text); flex: 1; min-width: 0; word-break: break-word; }
 
-/* ---- scale for the 800x480 device ---- */
+/* ---- масштаб под экран прибора 800x480 ---- */
 @media (max-width: 860px) {
   .modlist { gap: 8px; }
   .row { padding: 8px 12px 8px 8px; gap: 12px; }

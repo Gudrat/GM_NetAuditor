@@ -1,12 +1,14 @@
-"""Outbound notifications for scheduled scans.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Исходящие уведомления о запланированных сканированиях.
 
-Two channels, both opt-in and configured by the user from the Settings
-screen: a Telegram bot (the user's own bot token + chat id) or a generic
-webhook (the user's own URL). Standard-library only (urllib).
+Два канала, оба включаются по желанию и настраиваются пользователем на экране
+«Настройки»: Telegram-бот (собственные токен и chat id пользователя) или
+обобщённый вебхук (собственный URL). Только стандартная библиотека (urllib).
 
-Privacy: alerts describe the user's own network and are sent only to the
-destination the user configured. Nothing is sent unless notifications are
-enabled and a destination is filled in.
+Приватность: уведомления описывают собственную сеть пользователя и уходят только
+на заданный им адрес. Ничего не отправляется, пока уведомления не включены и не
+заполнен адрес назначения.
 """
 
 import json
@@ -16,6 +18,7 @@ _TIMEOUT = 15
 
 
 def _post(url: str, payload: dict) -> bool:
+    """Отправить POST с JSON-телом на URL; True при ответе со статусом 2xx."""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url, data=data, headers={"Content-Type": "application/json"})
@@ -24,6 +27,7 @@ def _post(url: str, payload: dict) -> bool:
 
 
 def _telegram(token: str, chat: str, text: str) -> bool:
+    """Отправить текст сообщения через Telegram Bot API (метод sendMessage)."""
     return _post(
         f"https://api.telegram.org/bot{token}/sendMessage",
         {"chat_id": chat, "text": text, "disable_web_page_preview": True},
@@ -31,34 +35,35 @@ def _telegram(token: str, chat: str, text: str) -> bool:
 
 
 def _format(title: str, findings: list[dict]) -> str:
+    """Собрать текст уведомления: заголовок и строки по первым 15 находкам."""
     lines = [title, ""]
     for f in findings[:15]:
         sev = (f.get("severity") or "").upper()
         ip = f.get("ip") or ""
         tail = f" · {ip}" if ip else ""
         lines.append(f"[{sev}] {f.get('title', '')}{tail}")
-    if len(findings) > 15:
+    if len(findings) > 15:                  # остальные находки сворачиваем в одну строку
         lines.append(f"…и ещё {len(findings) - 15}")
     return "\n".join(lines)
 
 
 def notify(settings: dict, title: str, findings: list[dict]) -> tuple[bool, str | None]:
-    """Send one alert via the configured channel. Returns (ok, error)."""
+    """Отправить одно уведомление выбранным каналом. Возвращает (успех, ошибка)."""
     channel = settings.get("notify_channel") or "telegram"
     text = _format(title, findings)
     try:
         if channel == "telegram":
             token = (settings.get("notify_telegram_token") or "").strip()
             chat = (settings.get("notify_telegram_chat") or "").strip()
-            if not token or not chat:
+            if not token or not chat:       # канал Telegram не настроен до конца
                 return False, "Не заданы токен бота и chat_id Telegram"
             return _telegram(token, chat, text), None
         if channel == "webhook":
             url = (settings.get("notify_webhook_url") or "").strip()
-            if not url:
+            if not url:                     # вебхук не настроен
                 return False, "Не задан URL вебхука"
             return _post(url, {"title": title, "text": text,
                                "findings": findings[:50]}), None
         return False, "Канал уведомлений не выбран"
-    except Exception as e:  # noqa: BLE001 - surface any network error to the UI
+    except Exception as e:  # noqa: BLE001 - любую сетевую ошибку показываем в интерфейсе
         return False, str(e)

@@ -1,8 +1,10 @@
-"""Background scheduler for periodic scans + notifications.
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+"""Фоновый планировщик периодических сканирований и уведомлений.
 
-Runs as a daemon thread inside the server process (no extra systemd unit).
-Opt-in and configurable from the Settings screen; the loop re-reads settings
-every tick, so changes apply without restarting the service.
+Работает как демон-поток внутри процесса сервера (без отдельного юнита systemd).
+Включается по желанию и настраивается на экране «Настройки»; цикл перечитывает
+настройки на каждом тике, поэтому изменения применяются без перезапуска сервиса.
 """
 
 import threading
@@ -10,34 +12,37 @@ import time
 
 from . import db, notify, scanner
 
-_CHECK_SEC = 30       # how often to re-check whether a scan is due
-_WAIT_TICKS = 150     # cap the wait for a scheduled scan at ~15 min (150*6s)
+_CHECK_SEC = 30       # как часто перепроверять, не пора ли запускать скан
+_WAIT_TICKS = 150     # ограничение ожидания запланированного скана ~15 мин (150*6с)
 
 _started = False
 _lock = threading.Lock()
 
 
 def start() -> None:
+    """Запустить фоновый поток планировщика один раз (повторные вызовы игнорируются)."""
     global _started
     with _lock:
-        if _started:
+        if _started:                       # уже запущен — ничего не делаем
             return
         _started = True
     threading.Thread(target=_loop, daemon=True).start()
 
 
 def _loop() -> None:
+    """Бесконечный цикл: каждые _CHECK_SEC секунд вызывать _tick, не давая потоку упасть."""
     while True:
         try:
             _tick()
-        except Exception:  # noqa: BLE001 - never let the scheduler die
+        except Exception:  # noqa: BLE001 - планировщик не должен умирать ни при какой ошибке
             pass
         time.sleep(_CHECK_SEC)
 
 
 def _tick() -> None:
+    """Один тик: если автоскан включён и подошёл срок — запустить проверку и, при нужде, уведомить."""
     s = db.get_settings()
-    if not s.get("sched_enabled"):
+    if not s.get("sched_enabled"):         # автосканирование выключено в настройках
         return
 
     interval = max(5, int(s.get("sched_interval_min") or 180)) * 60
@@ -46,23 +51,25 @@ def _tick() -> None:
         last = float(db.get_state("last_sched_run") or 0)
     except (TypeError, ValueError):
         last = 0.0
-    if now - last < interval:
+    if now - last < interval:              # срок ещё не подошёл
         return
     if scanner.any_running():
-        return  # don't pile scans up on a weak device
+        return  # не копим сканы на слабом приборе
 
     db.set_state("last_sched_run", str(now))
-    jtype = s.get("sched_type") or "changes"
-    jid, _ = scanner.start_job(jtype)
+    # По расписанию всегда выполняется лёгкая проверка изменений. Более тяжёлые
+    # типы (full/vuln) и особенно «passwords» (риск блокировки устройств) никогда
+    # не должны идти без присмотра, поэтому планировщик игнорирует sched_type.
+    jid, _ = scanner.start_job("changes")
 
-    for _ in range(_WAIT_TICKS):
+    for _ in range(_WAIT_TICKS):           # ждём завершения скана, но не дольше лимита
         job = scanner.get_job(jid)
         if not job or job.get("status") in ("done", "error"):
             break
         time.sleep(6)
 
-    if not s.get("notify_enabled"):
+    if not s.get("notify_enabled"):        # уведомления выключены — выходим
         return
     findings = db.findings_since(now, s.get("notify_min_sev") or "medium")
-    if findings:
+    if findings:                           # есть новые находки нужной важности — шлём уведомление
         notify.notify(s, "NetAuditor: обнаружены события в сети", findings)
