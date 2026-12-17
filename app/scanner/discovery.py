@@ -17,6 +17,7 @@ import struct
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,8 +41,10 @@ def _discover_one(subnet: str) -> list[dict]:
 
 def _finalize_discovery(all_hosts: list[dict], jid: str) -> list[dict]:
     db.set_hosts_online([h["ip"] for h in all_hosts])
+    _resolve_names(all_hosts)
     _classify_hosts()
-    _flag_unknown_devices()
+    _mark_self()                 # после classify: тип «self» не перетирается _guess_dtype
+    _flag_unknown_devices()      # после mark_self: прибор known=1, не попадёт в «чужие»
     _set(jid, progress=40)
     return all_hosts
 
@@ -244,6 +247,151 @@ def _snmp_scan(jid: str, target: str | None = None) -> int:
     return found
 
 
+# ---- определение имён (NetBIOS + mDNS) ----------------------------------------
+# В домашней сети обычно нет обратного DNS, поэтому у многих хостов нет hostname и
+# остаётся лишь вендор по MAC (а у рандомизированных MAC и его нет). NetBIOS (137)
+# даёт имя Windows/SMB-машин, обратный mDNS (5353) — .local-имя устройств с
+# Bonjour/Avahi (телефоны, принтеры, NAS, ТВ). Чистый stdlib, только локальная сеть.
+
+def _nbns_name(ip: str, timeout: float = 0.6) -> str | None:
+    """Имя узла по NetBIOS node status (UDP 137)."""
+    enc = bytearray([0x20])                       # first-level encoding имени "*"
+    for b in (b"\x2a" + b"\x00" * 15):
+        enc.append((b >> 4) + 0x41)
+        enc.append((b & 0x0F) + 0x41)
+    enc.append(0x00)
+    pkt = (b"\xab\xcd\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+           + bytes(enc) + b"\x00\x21\x00\x01")    # NBSTAT, IN
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(pkt, (ip, 137))
+        data, _ = s.recvfrom(2048)
+    except OSError:
+        return None
+    finally:
+        s.close()
+    try:
+        num = data[56]                            # 12 заголовок + 34 имя + 10 полей
+        off = 57
+        for _ in range(num):
+            name = data[off:off + 15].decode("ascii", "replace").strip()
+            suffix = data[off + 15]
+            group = bool(int.from_bytes(data[off + 16:off + 18], "big") & 0x8000)
+            if suffix == 0x00 and not group and name and name != "*":
+                return name
+            off += 18
+    except (IndexError, UnicodeDecodeError):
+        return None
+    return None
+
+
+def _dns_read_name(data: bytes, off: int) -> tuple[str, int]:
+    """Прочитать DNS-имя со сжатием (указатели 0xC0); вернуть (имя, смещение после)."""
+    labels, jumped, nxt = [], False, off
+    for _ in range(128):                          # предел от зацикливания указателей
+        if off >= len(data):
+            break
+        ln = data[off]
+        if ln == 0:
+            off += 1
+            break
+        if ln & 0xC0 == 0xC0:                     # указатель сжатия
+            if not jumped:
+                nxt = off + 2
+            off = ((ln & 0x3F) << 8) | data[off + 1]
+            jumped = True
+            continue
+        labels.append(data[off + 1:off + 1 + ln].decode("utf-8", "replace"))
+        off += 1 + ln
+    return ".".join(labels), (nxt if jumped else off)
+
+
+def _mdns_name(ip: str, timeout: float = 1.0) -> str | None:
+    """Обратный mDNS-запрос PTR (UDP 5353 multicast) → .local-имя."""
+    q = bytearray()
+    for lab in ip.split(".")[::-1] + ["in-addr", "arpa"]:
+        q.append(len(lab))
+        q += lab.encode()
+    q.append(0)
+    pkt = b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + bytes(q) + b"\x00\x0c\x00\x01"
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.settimeout(timeout)
+    try:
+        s.sendto(pkt, ("224.0.0.251", 5353))
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, _ = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            name = _parse_mdns_ptr(data)
+            if name:
+                return name
+    except OSError:
+        return None
+    finally:
+        s.close()
+    return None
+
+
+def _parse_mdns_ptr(data: bytes) -> str | None:
+    """Вернуть имя из первого PTR-ответа mDNS (первая метка, без .local)."""
+    try:
+        qd = int.from_bytes(data[4:6], "big")
+        an = int.from_bytes(data[6:8], "big")
+        off = 12
+        for _ in range(qd):
+            _, off = _dns_read_name(data, off)
+            off += 4
+        for _ in range(an):
+            _, off = _dns_read_name(data, off)
+            rtype = int.from_bytes(data[off:off + 2], "big")
+            rdlen = int.from_bytes(data[off + 8:off + 10], "big")
+            rdoff = off + 10
+            off = rdoff + rdlen
+            if rtype == 12:                       # PTR
+                target, _ = _dns_read_name(data, rdoff)
+                host = target.split(".")[0]
+                if host:
+                    return host
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+def _resolve_names(hosts: list[dict]) -> None:
+    """Дозапросить имена хостов без hostname через NetBIOS и mDNS (параллельно)."""
+    todo = [h["ip"] for h in hosts if h.get("ip") and not h.get("hostname")]
+    if not todo:
+        return
+
+    def one(ip):
+        try:
+            return ip, (_nbns_name(ip) or _mdns_name(ip))
+        except Exception:                          # noqa: BLE001
+            return ip, None
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for ip, name in ex.map(one, todo):
+            if name:
+                db.upsert_host(ip, None, None, name)
+
+
+def _mark_self() -> None:
+    """Пометить сам прибор среди хостов: имя, тип «self», доверенный («своё»)."""
+    ip = netinfo.get_lan_ip()
+    if not ip or ip.startswith("127."):
+        return
+    cur = next((h for h in db.list_hosts() if h["ip"] == ip), None)
+    if cur is None:
+        return
+    db.set_host_meta(ip, known=1, dtype="self")
+    if not cur.get("name"):
+        db.set_host_meta(ip, name="NetAuditor (этот прибор)")
+
+
 # ---- классификация устройств --------------------------------------------------
 
 _VENDOR_HINTS = [
@@ -310,4 +458,4 @@ def _mock_discover(subnet: str) -> list[dict]:
         for n, host, _label, mac, vendor in samples
     ]
 
-__all__ = ['_SNMP_SYSDESCR', '_VENDOR_HINTS', '_ber_int', '_ber_len', '_ber_parse_len', '_ber_tlv', '_classify_hosts', '_collect_octets', '_discover', '_discover_all', '_discover_one', '_finalize_discovery', '_flag_unknown_devices', '_guess_dtype', '_mock_discover', '_nmap_discover', '_parse_subnets', '_snmp_get', '_snmp_probe', '_snmp_scan', '_subnet_list']
+__all__ = ['_SNMP_SYSDESCR', '_VENDOR_HINTS', '_ber_int', '_ber_len', '_ber_parse_len', '_ber_tlv', '_classify_hosts', '_collect_octets', '_discover', '_discover_all', '_discover_one', '_dns_read_name', '_finalize_discovery', '_flag_unknown_devices', '_guess_dtype', '_mark_self', '_mdns_name', '_mock_discover', '_nbns_name', '_nmap_discover', '_parse_mdns_ptr', '_parse_subnets', '_resolve_names', '_snmp_get', '_snmp_probe', '_snmp_scan', '_subnet_list']

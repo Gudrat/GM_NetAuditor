@@ -44,7 +44,7 @@ const I = {
 };
 
 /* тип устройства → русская подпись */
-const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство" };
+const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство", self: "это мы" };
 
 /* ---------- плитки модулей ---------- */
 // go  — плитка открывает готовый экран (устройства);
@@ -545,16 +545,19 @@ function scoreCard() {
 
 function viewDevices() {
   if (!state.hosts.length) return emptyBlock(I.devices, "Устройств пока нет", "Запустите сканирование сети на экране «Обзор».");
-  const hosts = [...state.hosts].sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
+  const hosts = [...state.hosts].sort((a, b) =>
+    (b.dtype === "self" ? 1 : 0) - (a.dtype === "self" ? 1 : 0)
+    || (b.online ? 1 : 0) - (a.online ? 1 : 0));
   const cards = hosts.map((h) => {
+    const isSelf = h.dtype === "self";
     const title = h.name || h.hostname || h.vendor || "Устройство";
     const online = !!h.online;
     const dt = DTYPE_RU[h.dtype] || "";
-    const accent = h.known ? "var(--green)" : "var(--sky)";
+    const accent = isSelf ? "var(--violet)" : (h.known ? "var(--green)" : "var(--sky)");
     return `<div class="card dev" style="--accent:${accent}">
       <span class="lead">${I.devices}<span class="odot ${online ? "on" : "off"}"></span></span>
       <div class="body">
-        <div class="l1">${esc(title)}${dt ? `<span class="dtype">${dt}</span>` : ""}${h.known ? `<span class="kbadge">своё</span>` : ""}</div>
+        <div class="l1">${esc(title)}${dt ? `<span class="dtype">${dt}</span>` : ""}${(!isSelf && h.known) ? `<span class="kbadge">своё</span>` : ""}</div>
         <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
       </div>
       <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="Изменить">${I.pencil}</button>
