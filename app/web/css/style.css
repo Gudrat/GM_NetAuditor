@@ -88,7 +88,8 @@ main {
   border-radius: 999px; background: rgba(255,255,255,.18);
   transition: background .15s ease, transform .08s ease; }
 .scan-hit:active { transform: scale(.9); background: rgba(255,255,255,.3); }
-.hero.is-disabled { filter: grayscale(.4) brightness(.8); }
+.hero.is-disabled { filter: grayscale(.4) brightness(.8); pointer-events: none; }
+.btn-sec:disabled { filter: grayscale(.4) brightness(.8); cursor: default; }
 .hero.is-disabled .scan-hit { cursor: default; background: rgba(255,255,255,.08); }
 .hero.is-disabled .scan-hit:active { transform: none; }
 

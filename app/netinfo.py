@@ -23,7 +23,8 @@ def guess_subnet(ip: str | None = None) -> str:
     """Определить локальную подсеть /24 (например, 192.168.0.0/24) по LAN-IP."""
     ip = ip or get_lan_ip()
     parts = ip.split(".")
-    if len(parts) != 4:                 # адрес не из четырёх октетов — вернуть дефолт
+    # loopback (нет сети) — весь 127.0.0.0/8 висит на lo, скан дал бы 254 «localhost»
+    if len(parts) != 4 or parts[0] == "127":
         return "192.168.0.0/24"
     return f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
 
@@ -32,6 +33,6 @@ def guess_gateway(ip: str | None = None) -> str:
     """Типичный адрес шлюза для локальной /24 (x.y.z.1)."""
     ip = ip or get_lan_ip()
     parts = ip.split(".")
-    if len(parts) != 4:                 # адрес не из четырёх октетов — вернуть дефолт
+    if len(parts) != 4 or parts[0] == "127":  # нет сети — отдаём типовой дефолт, не loopback
         return "192.168.0.1"
     return f"{parts[0]}.{parts[1]}.{parts[2]}.1"

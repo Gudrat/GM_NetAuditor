@@ -258,6 +258,11 @@ async function syncActive() {
     } else if (state.scanning) {        // скан завершился
       await finishScan();
     } else if (_tickN % 12 === 0) {     // простой: ловим изменения извне (~12с)
+      // отслеживаем обрыв/возврат сети, чтобы серые кнопки и статус реагировали
+      const wasDown = netDown();
+      try { state.info = await api("/api/info"); } catch { /* keep */ }
+      const down = netDown();
+      if (down !== wasDown) { state.netGaveUp = down; setStatus(); if (!isInteracting()) liveRerender(); }
       const changed = await refreshScanData();
       if (changed && isScanTab() && !isInteracting()) liveUpdate();
     }
@@ -286,6 +291,13 @@ async function finishScan() {
   }
 }
 
+// Нет сети — сканировать нечего: блокируем кнопки скана. Признак отсутствия сети —
+// loopback-адрес: get_lan_ip() отдаёт 127.0.0.1, когда нет маршрута наружу.
+function netDown() {
+  const ip = state.info && state.info.ip;
+  return !!(state.info && (!ip || ip.indexOf("127.") === 0));
+}
+
 function setStatus(forced) {
   // Отчёт строится из находок, которые скан перезаписывает (проверка рисков стирает
   // их по ходу), поэтому блокируем вкладку «Отчёт» во время скана и освобождаем после.
@@ -297,8 +309,8 @@ function setStatus(forced) {
   // Сеть на приборе поднимается ещё несколько секунд после старта (NetworkManager),
   // а интерфейс уже доступен — показываем это, чтобы не было похоже на зависание и
   // чтобы можно было пока зайти в настройки. Как только появился IP — «готов».
-  if (state.info && !state.info.ip) {
-    if (state.netGaveUp) { dot.className = "dot mock"; txt.textContent = "сеть недоступна"; return; }
+  if (netDown()) {
+    if (state.netGaveUp) { dot.className = "dot err"; txt.textContent = "нет подключения к сети"; return; }
     dot.className = "dot scan"; txt.textContent = "запуск сетевых функций…"; return;
   }
   if (state.info && !state.info.nmap) { dot.className = "dot mock"; txt.textContent = "демо-режим (нет nmap)"; return; }
@@ -309,13 +321,13 @@ function setStatus(forced) {
 // /api/info и обновляем статус. Сдаёмся через ~минуту и показываем «сеть
 // недоступна», чтобы перестать обещать то, чего нет.
 function pollNetwork() {
-  if (state.info && state.info.ip) return;   // сеть уже готова
+  if (state.info && !netDown()) return;   // сеть уже готова
   let tries = 0;
   const id = setInterval(async () => {
     tries++;
     try { state.info = await api("/api/info"); } catch { /* сохраняем прежнее */ }
-    if (state.info && state.info.ip) { clearInterval(id); state.netGaveUp = false; }
-    else if (tries >= 20) { clearInterval(id); state.netGaveUp = true; }   // ~60с (20×3с)
+    if (state.info && !netDown()) { clearInterval(id); state.netGaveUp = false; if (!isInteracting()) liveRerender(); }
+    else if (tries >= 20) { clearInterval(id); state.netGaveUp = true; if (!isInteracting()) liveRerender(); }   // ~60с (20×3с)
     setStatus();
   }, 3000);
 }
@@ -477,7 +489,7 @@ function viewDashboard() {
   const changesMod = MODULES.find((m) => m.key === "changes");
   const changesRow = changesMod ? moduleRow(changesMod) : "";
   const tiles = MODULES.filter((m) => m.key !== "changes").map(moduleRow).join("");
-  const dis = state.scanning ? "is-disabled" : "";
+  const dis = (state.scanning || netDown()) ? "is-disabled" : "";
   return `<div class="wrap">
     ${scoreCard()}
     <div class="scan-row">
@@ -583,8 +595,8 @@ function viewPorts() {
       <div class="section-title" style="margin:0">${I.ports}<span>Порты и сервисы${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
     </div>
     <div class="mod-actions">
-      <button class="hero" id="portScan" ${scanning ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
-      <button class="btn-sec" id="deepScan" ${scanning ? "disabled" : ""}><span class="ic">${I.radar}</span><span>Глубокий анализ</span></button>
+      <button class="hero" id="portScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
+      <button class="btn-sec" id="deepScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>Глубокий анализ</span></button>
     </div>
     ${cards}
   </div>`;
@@ -949,7 +961,7 @@ function viewModule(key) {
     ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>Очистить историю</span></button>`
     : "";
   const udpBtn = (key === "dns" && !scanning)
-    ? `<button class="btn-sec" id="udpScan"><span class="ic">${I.radar}</span><span>UDP-скан портов</span></button>`
+    ? `<button class="btn-sec" id="udpScan" ${netDown() ? "disabled" : ""}><span class="ic">${I.radar}</span><span>UDP-скан портов</span></button>`
     : "";
   return `<div class="wrap">
     <div class="mod-top">
@@ -957,7 +969,7 @@ function viewModule(key) {
       <div class="section-title" style="margin:0">${I[m.icon]}<span>${esc(m.title)}${items.length ? ` — ${items.length}` : ""}</span></div>
     </div>
     <div class="mod-actions">
-      <button class="hero" id="modScan" ${scanning ? "disabled" : ""}>${btn}</button>
+      <button class="hero" id="modScan" ${(scanning || netDown()) ? "disabled" : ""}>${btn}</button>
       ${udpBtn}
       ${clearBtn}
     </div>
@@ -1320,6 +1332,7 @@ function startCalibration() {
 /* ---------- сканирование ---------- */
 async function startScan(type, after) {
   if (state.scanning) return;
+  if (netDown()) { toast("Нет подключения к сети"); return; }
   state.afterRoute = after || null;
   state.afterType = type;
   // Остаёмся на текущем экране и показываем состояние скана на месте — не дёргаем
