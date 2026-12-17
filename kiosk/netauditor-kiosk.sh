@@ -17,6 +17,14 @@ export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 
+# Брендированная заставка на фоне, пока поднимается cog и бэкенд — чтобы вместо
+# чёрного экрана пользователь видел логотип и понимал, что система грузится.
+# swaybg остаётся слоем под cog; при перезапуске cog чёрный экран тоже не мелькает.
+LOGO="/usr/share/plymouth/themes/netauditor/logo.png"
+if command -v swaybg >/dev/null 2>&1 && [ -f "$LOGO" ]; then
+  swaybg -c 0b1017 -i "$LOGO" -m center >/dev/null 2>&1 &
+fi
+
 # Ждём, пока бэкенд ответит, прежде чем показать интерфейс.
 i=0
 while [ "$i" -lt 30 ]; do
