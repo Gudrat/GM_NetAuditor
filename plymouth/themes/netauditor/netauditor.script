@@ -1,0 +1,32 @@
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+# Загрузочный сплэш NetAuditor: центрированный логотип на тёмном фоне с плавной
+# пульсацией прозрачности (признак того, что система грузится, а не зависла).
+# Логотип масштабируется в рантайме под экран — внешних инструментов не нужно.
+
+Window.SetBackgroundTopColor(0.05, 0.07, 0.10);
+Window.SetBackgroundBottomColor(0.02, 0.03, 0.05);
+
+logo.image = Image("logo.png");
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+target = sh * 0.58;                              # высота логотипа ~58% экрана
+scale = target / logo.image.GetHeight();
+lw = logo.image.GetWidth() * scale;
+lh = logo.image.GetHeight() * scale;
+
+logo.scaled = logo.image.Scale(lw, lh);
+logo.sprite = Sprite(logo.scaled);
+logo.sprite.SetX((sw - lw) / 2);
+logo.sprite.SetY((sh - lh) / 2);
+
+o = 1.0;
+dir = -1;
+fun refresh() {
+    o = o + dir * 0.01;                          # плавная пульсация ~2 с на цикл
+    if (o <= 0.55) { o = 0.55; dir = 1; }
+    if (o >= 1.0)  { o = 1.0;  dir = -1; }
+    logo.sprite.SetOpacity(o);
+}
+Plymouth.SetRefreshFunction(refresh);
