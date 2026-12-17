@@ -11,10 +11,8 @@ logo.image = Image("logo.png");
 sw = Window.GetWidth();
 sh = Window.GetHeight();
 
-# вписываем логотип максимально крупно, целиком, по меньшему из коэффициентов
-scale_w = sw / logo.image.GetWidth();
-scale_h = sh / logo.image.GetHeight();
-scale = scale_w; if (scale_h < scale_w) scale = scale_h;
+# логотип во всю высоту экрана (ширина экрана с запасом — картинка почти квадратная)
+scale = sh / logo.image.GetHeight();
 lw = logo.image.GetWidth() * scale;
 lh = logo.image.GetHeight() * scale;
 
