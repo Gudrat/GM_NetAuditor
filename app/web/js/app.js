@@ -146,6 +146,7 @@ async function boot() {
   try {
     state.info = await api("/api/info");
     setStatus();
+    pollNetwork();   // если сеть ещё не поднялась — ждём её в фоне и обновим статус
     if (state.info && state.info.wifi) {
       api("/api/wifi/status").then((s) => { state.wifi.status = s; }).catch(() => { /* игнорируем */ });
     }
@@ -293,8 +294,30 @@ function setStatus(forced) {
   const dot = $("#statusDot"), txt = $("#statusText");
   if (forced === "err") { dot.className = "dot err"; txt.textContent = "нет связи с прибором"; return; }
   if (state.scanning) { dot.className = "dot scan"; txt.textContent = "сканирование…"; return; }
+  // Сеть на приборе поднимается ещё несколько секунд после старта (NetworkManager),
+  // а интерфейс уже доступен — показываем это, чтобы не было похоже на зависание и
+  // чтобы можно было пока зайти в настройки. Как только появился IP — «готов».
+  if (state.info && !state.info.ip) {
+    if (state.netGaveUp) { dot.className = "dot mock"; txt.textContent = "сеть недоступна"; return; }
+    dot.className = "dot scan"; txt.textContent = "запуск сетевых функций…"; return;
+  }
   if (state.info && !state.info.nmap) { dot.className = "dot mock"; txt.textContent = "демо-режим (нет nmap)"; return; }
   dot.className = "dot ok"; txt.textContent = "готов";
+}
+
+// Пока у прибора нет IP (сеть ещё поднимается после загрузки), опрашиваем
+// /api/info и обновляем статус. Сдаёмся через ~минуту и показываем «сеть
+// недоступна», чтобы перестать обещать то, чего нет.
+function pollNetwork() {
+  if (state.info && state.info.ip) return;   // сеть уже готова
+  let tries = 0;
+  const id = setInterval(async () => {
+    tries++;
+    try { state.info = await api("/api/info"); } catch { /* сохраняем прежнее */ }
+    if (state.info && state.info.ip) { clearInterval(id); state.netGaveUp = false; }
+    else if (tries >= 20) { clearInterval(id); state.netGaveUp = true; }   // ~60с (20×3с)
+    setStatus();
+  }, 3000);
 }
 
 async function refreshData() {
