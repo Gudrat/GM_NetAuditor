@@ -36,6 +36,19 @@ systemctl daemon-reload
 systemctl enable netauditor.service
 systemctl restart netauditor.service
 
+# --- загрузочный сплэш Plymouth ---------------------------------------------
+# Брендированный экран вместо чёрного фона на время загрузки (~25-30 с).
+echo ">> Installing boot splash (Plymouth)…"
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+  rm -rf /usr/share/plymouth/themes/netauditor
+  cp -r "$APP_DIR/plymouth/themes/netauditor" /usr/share/plymouth/themes/netauditor
+  cp "$APP_DIR/docs/header.png" /usr/share/plymouth/themes/netauditor/logo.png
+  chown -R root:root /usr/share/plymouth/themes/netauditor
+  plymouth-set-default-theme -R netauditor || true   # -R пересобирает initramfs
+else
+  echo "   plymouth не установлен — сплэш пропущен."
+fi
+
 # --- автозапуск киоска (labwc) ----------------------------------------------
 echo ">> Setting up kiosk autostart for $RUN_USER…"
 AUTOSTART="$USER_HOME/.config/labwc/autostart"
