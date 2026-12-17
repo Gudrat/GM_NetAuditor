@@ -2,8 +2,10 @@
 # Версия проекта: см. app/__init__.py
 [Unit]
 Description=NetAuditor backend (home-network auditor)
-After=network-online.target
-Wants=network-online.target
+# Намеренно НЕ ждём network.target/network-online.target: бэкенд поднимается
+# сразу (bind на 0.0.0.0 не требует готовой сети) и отдаёт интерфейс. Сеть нужна
+# только для самих сканов, а они запускаются позже — по запросу или расписанию.
+# Ожидание сети добавляло ~20 с к появлению бэкенда.
 
 [Service]
 Type=simple

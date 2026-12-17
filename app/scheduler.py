@@ -26,6 +26,13 @@ def start() -> None:
         if _started:                       # уже запущен — ничего не делаем
             return
         _started = True
+    # Не запускаем скан сразу после загрузки прибора: отсчитываем интервал от
+    # старта приложения, а не от прошлого запуска (иначе после перезагрузки скан
+    # срабатывал бы на первом же тике).
+    try:
+        db.set_state("last_sched_run", str(time.time()))
+    except Exception:  # noqa: BLE001 - старт планировщика не должен падать из-за БД
+        pass
     threading.Thread(target=_loop, daemon=True).start()
 
 
