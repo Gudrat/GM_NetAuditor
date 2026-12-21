@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Автор: Гудрат Мехдиев · Версия проекта: см. app/__init__.py -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>GM NetAudit</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" id="brandIcon"></span>
+        <span class="brand-name">GM <span>NetAudit</span></span>
+      </div>
+      <div class="status" id="status">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">подключение…</span>
+      </div>
+      <span class="health" id="health"></span>
+      <div class="clock" id="clock">--:--</div>
+      <span class="batt" id="batt"></span>
+    </header>
+
+    <main id="view"></main>
+    <!-- постоянный фрейм отчёта: загружается один раз и держится живым, чтобы
+         повторное открытие вкладки «Отчёт» было мгновенным; обновляется только после скана -->
+    <iframe id="reportHost" class="report-frame" title="Отчёт NetAuditor"></iframe>
+
+    <nav class="tabbar" id="tabbar"></nav>
+  </div>
+  <script src="/js/app.js" defer></script>
+</body>
+</html>

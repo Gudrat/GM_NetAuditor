@@ -1,0 +1,22 @@
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+[Unit]
+Description=NetAuditor backend (home-network auditor)
+# Намеренно НЕ ждём network.target/network-online.target: бэкенд поднимается
+# сразу (bind на 0.0.0.0 не требует готовой сети) и отдаёт интерфейс. Сеть нужна
+# только для самих сканов, а они запускаются позже — по запросу или расписанию.
+# Ожидание сети добавляло ~20 с к появлению бэкенда.
+
+[Service]
+Type=simple
+# Работает от root, чтобы nmap мог использовать ARP/raw-сокеты (производитель по
+# MAC, подсказки об ОС). Это узкоспециализированный прибор; измените, если
+# предпочитаете ограниченного пользователя.
+User=root
+WorkingDirectory=__APPDIR__
+ExecStart=/usr/bin/python3 __APPDIR__/run.py --port 8080 --db __APPDIR__/data/netauditor.sqlite
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

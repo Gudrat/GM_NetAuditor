@@ -1,0 +1,9 @@
+# Автор: Гудрат Мехдиев
+# Версия проекта: см. app/__init__.py
+
+# Допишите эти строки в ~/.config/labwc/autostart на Pi
+# (install.sh делает это за вас).
+
+# Сохраняем режим вывода 800x480 (если вы используете kanshi, он уже делает это).
+# Запускаем киоск NetAuditor, как только поднимется рабочий стол (работает под Wayland):
+( sleep 3; /home/__USER__/NetAuditor/kiosk/netauditor-kiosk.sh ) &

@@ -1,0 +1,4 @@
+# CRLF ломает Plymouth-скрипты и shell-скрипты на Linux-приборе — держим LF.
+*.script text eol=lf
+*.sh      text eol=lf
+*.plymouth text eol=lf

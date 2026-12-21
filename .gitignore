@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# App data / results (runtime)
+*.sqlite
+*.sqlite3
+*.db
+data/
+instance/
+results/
+*.log
+
+# Secrets / local config
+.env
+*.local
+config.local.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local reference material (saved device web UIs, not project source)
+/TEST/
+/test/
+
+# Developer-only guide (not shipped to users)
+/docs/guide/
+
+# Developer-only (not shipped to users)
+/docs/DESIGN.md
+/tests/
