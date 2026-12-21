@@ -1070,6 +1070,7 @@ async function applyLang(lang, resetFindings) {
       await refreshData();
     }
   } catch { /* язык всё равно применён в интерфейсе */ }
+  _reportStale = true;                     // отчёт (iframe) перегенерировать на новом языке
   renderTabs();
   show("settings");                        // перерисовать настройки на новом языке
   setStatus(); renderBattery(); renderHealth();
