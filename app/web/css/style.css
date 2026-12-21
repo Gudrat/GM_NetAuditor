@@ -270,6 +270,11 @@ main {
 .set-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
 .set-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin-bottom: 6px; color: var(--text); }
 .set-head svg { width: 20px; height: 20px; color: var(--sky); }
+/* выбор языка интерфейса */
+.lang-row { display: flex; gap: 10px; }
+.lang-btn { flex: 1; background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.lang-btn:active { transform: translateY(1px) scale(.995); }
+.lang-btn.on { background: var(--sky); color: #06121f; border-color: var(--sky); }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .field label { font-size: 13px; color: var(--muted); }
 .field select, .field input[type=text] {

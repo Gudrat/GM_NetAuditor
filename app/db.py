@@ -447,6 +447,7 @@ def findings_since(ts: float, min_sev: str = "info"):
 # ---- настройки (хранятся одним JSON-блоком в таблице state) -----------------
 
 _SETTINGS_DEFAULTS = {
+    "lang": "ru",                     # язык интерфейса: ru | en
     "sched_enabled": False,
     "sched_interval_min": 180,
     "sched_type": "changes",          # changes | full | vuln | router | wifi

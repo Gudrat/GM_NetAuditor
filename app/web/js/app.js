@@ -45,8 +45,202 @@ const I = {
   globecheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 2 2 4-4"/><path d="M2 12h20A10 10 0 1 1 12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 4-10"/></svg>',
 };
 
-/* тип устройства → русская подпись */
+/* ---------- i18n: русская строка = ключ, EN — перевод ----------
+   t(s) -> EN-перевод при lang==="en", иначе сама русская строка.
+   Новый модуль добавляет свои строки сюда (один словарь) + оборачивает их в t(). */
+const I18N_EN = {
+  // модули (плитки)
+  "Устройства": "Devices", "Кто в сети": "Who's online",
+  "Порты и сервисы": "Ports & services", "Какие порты открыты": "Which ports are open",
+  "Уязвимости": "Vulnerabilities", "Известные дыры": "Known holes",
+  "Опасные сервисы": "Risky services",
+  "Изменения": "Changes", "Новые хосты/порты": "New hosts/ports",
+  "Роутер": "Router", "Гигиена шлюза": "Gateway hygiene",
+  "Эфир, WPS и защита от атак": "Airwaves, WPS & attack defense",
+  "Каналы Wi-Fi": "Wi-Fi channels", "Загрузка эфира 2.4 ГГц": "2.4 GHz airwave load",
+  "Сетевые папки": "Network shares", "Открытый доступ без пароля": "Open access, no password",
+  "Открытые камеры": "Open cameras", "Видео без пароля (RTSP/снимки)": "Video with no password (RTSP/snapshots)",
+  "DNS-гигиена": "DNS hygiene", "Доверие, DNSSEC, шифрование": "Trust, DNSSEC, encryption",
+  "Внешняя экспозиция": "External exposure", "Что видно из интернета": "What's visible from the internet",
+  "Защита от MITM": "MITM defense", "ARP-спуфинг, чужой DHCP, подмена DNS": "ARP spoofing, rogue DHCP, DNS tampering",
+  "SNMP «public»": "SNMP \"public\"", "Открытый доступ к настройкам устройств": "Open access to device settings",
+  "Открытый брокер MQTT и отладка ADB": "Open MQTT broker & ADB debug",
+  "Сетевые принтеры": "Network printers", "Печать без пароля (9100/LPD/IPP)": "Printing with no password (9100/LPD/IPP)",
+  "Пароли": "Passwords", "Заводские пароли": "Default passwords",
+  "Скорость интернета": "Internet speed", "Пинг, загрузка, отдача": "Ping, download, upload",
+  // предупреждения перед сканом
+  "Проверка определит ваш публичный IP (через внешний STUN-сервер) и проверит доступность портов из интернета. Наружу уходит только запрос публичного адреса — без имени и данных. Запустить?":
+    "This check determines your public IP (via an external STUN server) and tests whether ports are reachable from the internet. Only a public-address request leaves the network — no name or data. Run it?",
+  "Проверка пробует заводские логины производителя на веб-панелях ваших устройств. В редких случаях устройство может временно заблокировать вход. Запускать только в своей сети. Продолжить?":
+    "This check tries the vendor's default logins on your devices' web panels. In rare cases a device may temporarily lock out logins. Run only on your own network. Continue?",
+  "Тест использует реальный трафик и обращается к внешнему серверу (Cloudflare) для измерения скорости. Запустить?":
+    "The test uses real traffic and contacts an external server (Cloudflare) to measure speed. Run it?",
+  // вкладки
+  "Обзор": "Overview", "Отчёт": "Report", "Настройки": "Settings", "Прибор": "Device",
+  // типы устройств
+  "роутер": "router", "камера": "camera", "принтер": "printer", "ПК": "PC",
+  "медиа": "media", "телефон": "phone", "устройство": "device", "это мы": "this is us",
+  // дашборд / скан
+  "Запуск…": "Starting…", "Остановить сканирование": "Stop scan",
+  "Сканировать сеть": "Scan network", "нажмите на иконку": "tap the icon",
+  "Запустить сканирование сети": "Start network scan", "Полное сканирование": "Full scan",
+  "Полное": "Full", "сканирование": "scan",
+  "Критич.": "Critical", "Важно": "Major", "Низк.": "Low", "Инфо": "Info",
+  // устройства
+  "Устройств пока нет": "No devices yet",
+  "Запустите сканирование сети на экране «Обзор».": "Run a network scan on the Overview screen.",
+  "Устройство": "Device", "своё": "mine", "Изменить": "Edit", "онлайн": "online",
+  "Очистить список": "Clear list",
+  // порты
+  "Идёт сканирование…": "Scanning…", "Пересканировать порты": "Rescan ports", "Сканировать порты": "Scan ports",
+  "Порты ещё не проверялись": "Ports not scanned yet",
+  "Нажмите «Сканировать порты», чтобы проверить открытые порты найденных устройств.":
+    "Tap \"Scan ports\" to check open ports on discovered devices.",
+  "Назад": "Back", "проверить открытые порты устройств": "check devices' open ports",
+  "Глубокий анализ": "Deep scan",
+  // настройки
+  "Подключение к Wi-Fi": "Wi-Fi connection", "Не подключено": "Not connected",
+  "Wi-Fi недоступен на приборе": "Wi-Fi unavailable on device",
+  "Выбрать сеть": "Choose network", "подключить прибор к Wi-Fi": "connect the device to Wi-Fi",
+  "Автосканирование": "Auto-scan", "Включить по расписанию": "Enable on a schedule",
+  "Интервал": "Interval", "30 минут": "30 minutes", "1 час": "1 hour", "3 часа": "3 hours",
+  "6 часов": "6 hours", "12 часов": "12 hours", "24 часа": "24 hours",
+  "По расписанию выполняется лёгкая проверка изменений (новые хосты/порты). Полный аудит, уязвимости и пароли запускаются только вручную.":
+    "The schedule runs a light changes check (new hosts/ports). Full audit, vulnerabilities and passwords run manually only.",
+  "Оповещать о неизвестных устройствах": "Alert on unknown devices",
+  "Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».":
+    "Raises a finding when the network has devices not marked as \"mine\". First mark your devices on the Devices tab.",
+  "Доп. подсети (через запятую)": "Extra subnets (comma-separated)",
+  "Кроме локальной сети прибор также обойдёт эти подсети при обзоре, полном скане и проверке изменений (для офисов с несколькими сетями/VLAN).":
+    "Besides the local network, the device will also scan these subnets during overview, full scan and changes check (for offices with several networks/VLANs).",
+  "Уведомления": "Notifications", "Присылать уведомления": "Send notifications",
+  "Канал": "Channel", "Telegram-бот": "Telegram bot", "Вебхук (URL)": "Webhook (URL)",
+  "Токен бота": "Bot token", "URL вебхука": "Webhook URL",
+  "Минимальная важность": "Minimum severity", "Любая": "Any", "Низкая и выше": "Low and up",
+  "Средняя и выше": "Medium and up", "Только высокая": "High only",
+  "Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).":
+    "Text fields are easier to fill from a phone or PC at the device's address (see the Device tab).",
+  "Отправить тест": "Send test",
+  "Свои заводские пароли": "Custom default passwords",
+  "При проверке паролей прибор также пробует эти пары на веб-панелях устройств (HTTP Basic-auth, по одной попытке). Добавляйте сюда дефолтные логины новых устройств — без изменения кода.":
+    "During the password check the device also tries these pairs on device web panels (HTTP Basic-auth, one attempt each). Add default logins of new devices here — no code changes.",
+  "Логин": "Login", "Пароль": "Password", "+ Добавить строку": "+ Add row",
+  "Пока пусто — добавьте строку ниже.": "Empty — add a row below.", "Удалить": "Delete",
+  "Звук": "Sound",
+  "Активный buzzer на приборе (GPIO18). Каждый сигнал — свой ритм, чтобы отличать на слух.":
+    "Active buzzer on the device (GPIO18). Each signal has its own rhythm to tell apart by ear.",
+  "Звук при нажатии": "Sound on tap", "Звук о завершении сканирования": "Sound when a scan finishes",
+  "Звук загрузки системы": "Boot sound",
+  "Параметры сканера (nmap)": "Scanner settings (nmap)",
+  "Ограничения нагрузки под мощность прибора. Меньше — легче и бережнее к слабому железу, но медленнее. 0 — без ограничения (по умолчанию nmap).":
+    "Load limits matched to the device's power. Lower = lighter and gentler on weak hardware, but slower. 0 = no limit (nmap default).",
+  "Макс. параллелизм (одновременные пробы)": "Max parallelism (concurrent probes)",
+  "Макс. повторов зонда": "Max probe retries", "Таймаут на хост, сек (0 — без)": "Per-host timeout, s (0 = none)",
+  "Сохранить": "Save", "Калибровка экрана": "Screen calibration",
+  "Нужна один раз — если касание промахивается мимо точки. Запуск только по нажатию на иконку, чтобы не задеть случайно при сохранении настроек.":
+    "Needed once — if touch misses the spot. Starts only by tapping the icon, so it isn't triggered by accident when saving settings.",
+  "Запустить калибровку экрана": "Start screen calibration",
+  "Калибровка тача": "Touch calibration", "5 точек · нажмите на иконку": "5 points · tap the icon",
+  "Язык": "Language", "Язык интерфейса": "Interface language",
+  // сохранение/тест
+  "Сохранено.": "Saved.", "Ошибка сохранения.": "Save failed.",
+  "Отправка теста…": "Sending test…", "Тест отправлен — проверьте канал.": "Test sent — check the channel.",
+  "Не удалось: ": "Failed: ", "ошибка": "error", "Не удалось отправить тест.": "Could not send test.",
+  // правка устройства
+  "Имя устройства": "Device name", "например, Телефон Ани": "e.g. Anna's phone",
+  "Это моё устройство (доверенное)": "This is my device (trusted)", "Отмена": "Cancel",
+  // находки
+  "Высокий": "High", "Средний": "Medium", "Низкий": "Low",
+  "Проблем не найдено": "No problems found", "Запустите анализ, чтобы проверить сеть.": "Run a scan to check the network.",
+  "Находки": "Findings", "Прочее": "Other",
+  // категории находок (для заголовков групп)
+  "Уязвимость": "Vulnerability", "Опасный сервис": "Risky service", "Папки": "Shares",
+  "Принтеры": "Printers", "Камеры": "Cameras", "Экспозиция": "Exposure", "Скорость": "Speed",
+  "Изменение": "Change",
+  // модуль
+  "Пересканировать": "Rescan", "Сканировать": "Scan", "Пока нет данных": "No data yet",
+  "Нажмите «Сканировать», чтобы проверить.": "Tap \"Scan\" to check.",
+  "Очистить историю": "Clear history", "UDP-скан портов": "UDP port scan",
+  // скорость
+  "Пинг": "Ping", "Джиттер": "Jitter", "Потери": "Loss",
+  "Загрузка ↓": "Download ↓", "Отдача ↑": "Upload ↑", "Динамика": "Trend",
+  "загрузка": "download", "отдача": "upload", "Последний замер: ": "Last measured: ",
+  "только что": "just now", "Мбит/с": "Mbps", "мс": "ms",
+  // Wi-Fi подключение
+  "сигнал ": "signal ", "выберите сеть ниже": "choose a network below",
+  "Поиск сетей…": "Searching for networks…", "Сети не найдены": "No networks found",
+  "Нажмите «Обновить», чтобы искать снова.": "Tap \"Refresh\" to search again.",
+  "пароль сети": "network password", "Открытая сеть — пароль не нужен.": "Open network — no password needed.",
+  "Подключение…": "Connecting…", "Подключиться": "Connect",
+  "подключено · ": "connected · ", "открытая": "open",
+  "Обновить список": "Refresh list", "Не удалось получить список сетей": "Could not get the network list",
+  "нет связи с прибором": "no connection to device", "Wi-Fi подключён": "Wi-Fi connected",
+  // каналы
+  "Каналы Wi-Fi 2.4 ГГц": "Wi-Fi channels 2.4 GHz", "Сканирование эфира…": "Scanning airwaves…",
+  "Обновить": "Refresh", "Нет связи с прибором": "No connection to device",
+  "Сети 2.4 ГГц не найдены": "No 2.4 GHz networks found",
+  "Рядом только сети 5 ГГц — прибор их не видит.": "Only 5 GHz networks nearby — the device can't see them.",
+  "Нажмите «Обновить».": "Tap \"Refresh\".", "(скрытая)": "(hidden)", "вы здесь": "you are here",
+  "Высота столбца — число сетей на канале. ": "Bar height = networks on the channel. ",
+  "фиолетовый": "purple", "зелёный": "green",
+  " — ваш, ": " — yours, ", " — рекомендуемый.": " — recommended.",
+  "Нагрузка 1 / 6 / 11 (с перекрытием)": "Load on 1 / 6 / 11 (with overlap)",
+  "Всего сетей 2.4 ГГц": "Total 2.4 GHz networks", "Сети по каналам": "Networks by channel",
+  // журнал
+  "Журнал пуст": "Log is empty",
+  "Запустите любой анализ — здесь появятся подробности: какие панели и порты проверялись и что обнаружено.":
+    "Run any scan — details will appear here: which panels and ports were checked and what was found.",
+  "Журнал анализа": "Scan log", "Очистить": "Clear",
+  // о приборе
+  "О приборе": "About the device", "Открыть с телефона или ПК в этой сети:": "Open from a phone or PC on this network:",
+  "PIN для доступа из сети:": "PIN for network access:", "Автор": "Author", "Версия": "Version",
+  "Движок": "Engine", "демо (нет nmap)": "demo (no nmap)", "Сеть Wi-Fi": "Wi-Fi network",
+  "что прибор делал и что обнаружил": "what the device did and found",
+  "Выключить прибор": "Shut down device", "корректно завершить перед снятием питания": "shut down cleanly before cutting power",
+  "Оборонительный аудит только своей сети.": "Defensive audit of your own network only.",
+  // калибровка
+  "Коснитесь центра прицела пальцем": "Touch the center of the crosshair with a finger",
+  "Расчёт калибровки…": "Computing calibration…", "Калибровка сохранена.": "Calibration saved.",
+  "Ошибка калибровки.": "Calibration error.", "Готово": "Done", "Ошибка": "Error",
+  "Перезагрузить прибор": "Reboot device", "Повторить": "Retry", "Закрыть": "Close",
+  "Перезагрузка…": "Rebooting…",
+  // сканы / тосты
+  "Нет подключения к сети": "No network connection", "Уже идёт сканирование — показываю его": "A scan is already running — showing it",
+  "Ошибка запуска анализа": "Failed to start scan", "Останавливаю…": "Stopping…",
+  "Отчёт будет доступен после сканирования": "The report will be available after the scan",
+  "История очищена": "History cleared", "Не удалось очистить": "Could not clear",
+  "Список очищен": "List cleared", "Прибор выключается…": "Device shutting down…",
+  // подтверждения (заголовки + тексты)
+  "Стереть все найденные данные по всем пунктам (устройства, порты и находки) и выполнить новое полное сканирование сети? Включает проверку внешней экспозиции — прибор узнает ваш публичный IP через внешний STUN-сервер (наружу уходит только запрос адреса, без имени и данных).":
+    "Erase all discovered data across every section (devices, ports and findings) and run a fresh full network scan? Includes the external-exposure check — the device learns your public IP via an external STUN server (only an address request leaves, no name or data).",
+  "Глубокий анализ портов": "Deep port scan",
+  "Проверит все 65535 TCP-портов на каждом устройстве — находит бэкдоры и админки на нестандартных портах. Идёт заметно дольше обычного скана и обновляет находки «Опасные сервисы». Запустить?":
+    "Checks all 65535 TCP ports on each device — finds backdoors and admin panels on non-standard ports. Takes noticeably longer than a normal scan and updates \"Risky services\" findings. Run it?",
+  "Удалить все найденные устройства и их открытые порты? Список заполнится заново при следующем сканировании сети.":
+    "Delete all discovered devices and their open ports? The list refills on the next network scan.",
+  "Корректно завершить работу и выключить прибор? Когда экран погаснет, можно снять питание тумблером.":
+    "Shut down and power off the device cleanly? When the screen goes dark you can cut power with the switch.",
+  "Проверить": "Run",
+  // клавиатура
+  "пробел": "space",
+  // PIN
+  "Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):":
+    "Enter the PIN to access NetAuditor (shown on the device screen, Device tab):",
+  // статус-строка
+  "нет связи с прибором": "no connection to device", "сканирование…": "scanning…",
+  "нет подключения к сети": "no network connection", "запуск сетевых функций…": "starting network…",
+  "демо-режим (нет nmap)": "demo mode (no nmap)", "готов": "ready",
+  // настройки/подтверждения
+  "Подключено": "Connected", "например, 123456789": "e.g. 123456789",
+  "Запустить": "Run", "Выключить": "Shut down",
+  // здоровье/батарея
+  "Аккумулятор": "Battery", "В": "V", "МБ": "MB", "дн": "d", "ч": "h", "мин": "min",
+};
+function t(s) { return (state.lang === "en" && I18N_EN[s] != null) ? I18N_EN[s] : s; }
+
+/* тип устройства → подпись (через t, чтобы переводилась) */
 const DTYPE_RU = { router: "роутер", camera: "камера", printer: "принтер", pc: "ПК", nas: "NAS", media: "медиа", phone: "телефон", device: "устройство", self: "это мы" };
+function dtypeRu(key) { const v = DTYPE_RU[key]; return v ? t(v) : ""; }
 
 /* ---------- плитки модулей ---------- */
 // go  — плитка открывает готовый экран (устройства);
@@ -81,7 +275,7 @@ const TABS = [
   { key: "about", title: "Прибор", icon: "info" },
 ];
 
-const state = { info: null, hosts: [], findings: [], services: [], settings: null, score: null, battery: null, health: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
+const state = { lang: "ru", info: null, hosts: [], findings: [], services: [], settings: null, score: null, battery: null, health: null, scanning: false, tab: "dashboard", module: null, currentJob: null,
   speed: { last: null, history: [] },
   wifi: { status: null, nets: [], loading: false, sel: null, busy: false, msg: "", err: false },
   channels: { nets: [], loading: false, loaded: false, err: false },
@@ -158,6 +352,9 @@ async function boot() {
   } catch { setStatus("err"); }
   await refreshData();
   _dataSig = dataSig();
+  state.lang = (state.settings && state.settings.lang) === "en" ? "en" : "ru";
+  document.documentElement.lang = state.lang;
+  renderTabs();           // перерисовать вкладки на выбранном языке
   show("dashboard");
   syncActive();           // сразу подхватываем уже идущий скан (опрос в простое замедляется)
 }
@@ -186,7 +383,7 @@ function renderBattery() {
   const b = state.battery;
   if (!b || !b.present) { el.innerHTML = ""; el.removeAttribute("title"); return; }
   el.innerHTML = batteryIcon(b.percent) + `<span>${b.percent}%</span>`;
-  el.title = `Аккумулятор ${b.percent}%` + (b.volts ? ` · ${b.volts} В` : "");
+  el.title = `${t("Аккумулятор")} ${b.percent}%` + (b.volts ? ` · ${b.volts} ${t("В")}` : "");
 }
 
 async function pollBattery() {
@@ -200,9 +397,9 @@ function healthIcon(path) {
 function fmtUptime(sec) {
   if (sec == null) return "?";
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
-  if (d) return `${d} дн ${h} ч`;
-  if (h) return `${h} ч ${m} мин`;
-  return `${m} мин`;
+  if (d) return `${d} ${t("дн")} ${h} ${t("ч")}`;
+  if (h) return `${h} ${t("ч")} ${m} ${t("мин")}`;
+  return `${m} ${t("мин")}`;
 }
 function renderHealth() {
   const el = $("#health");
@@ -216,10 +413,12 @@ function renderHealth() {
   }
   if (h.mem_free_mb != null) {
     const col = h.mem_free_mb < 60 ? "var(--red)" : "var(--muted)";
-    parts += `<span style="color:${col}">${healthIcon('<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>')}${h.mem_free_mb} МБ</span>`;
+    parts += `<span style="color:${col}">${healthIcon('<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>')}${h.mem_free_mb} ${t("МБ")}</span>`;
   }
   el.innerHTML = parts;
-  el.title = `CPU ${h.cpu_temp ?? "?"}°C · ОЗУ свободно ${h.mem_free_mb ?? "?"}/${h.mem_total_mb ?? "?"} МБ · аптайм ${fmtUptime(h.uptime)}`;
+  el.title = state.lang === "en"
+    ? `CPU ${h.cpu_temp ?? "?"}°C · RAM free ${h.mem_free_mb ?? "?"}/${h.mem_total_mb ?? "?"} MB · uptime ${fmtUptime(h.uptime)}`
+    : `CPU ${h.cpu_temp ?? "?"}°C · ОЗУ свободно ${h.mem_free_mb ?? "?"}/${h.mem_total_mb ?? "?"} МБ · аптайм ${fmtUptime(h.uptime)}`;
 }
 async function pollHealth() {
   try { state.health = await api("/api/health"); } catch { /* оставляем прежнее */ }
@@ -341,17 +540,17 @@ function setStatus(forced) {
   const rt = document.querySelector('#tabbar .tab[data-tab="report"]');
   if (rt) rt.classList.toggle("disabled", !!state.scanning);
   const dot = $("#statusDot"), txt = $("#statusText");
-  if (forced === "err") { dot.className = "dot err"; txt.textContent = "нет связи с прибором"; return; }
-  if (state.scanning) { dot.className = "dot scan"; txt.textContent = "сканирование…"; return; }
+  if (forced === "err") { dot.className = "dot err"; txt.textContent = t("нет связи с прибором"); return; }
+  if (state.scanning) { dot.className = "dot scan"; txt.textContent = t("сканирование…"); return; }
   // Сеть на приборе поднимается ещё несколько секунд после старта (NetworkManager),
   // а интерфейс уже доступен — показываем это, чтобы не было похоже на зависание и
   // чтобы можно было пока зайти в настройки. Как только появился IP — «готов».
   if (netDown()) {
-    if (state.netGaveUp) { dot.className = "dot err"; txt.textContent = "нет подключения к сети"; return; }
-    dot.className = "dot scan"; txt.textContent = "запуск сетевых функций…"; return;
+    if (state.netGaveUp) { dot.className = "dot err"; txt.textContent = t("нет подключения к сети"); return; }
+    dot.className = "dot scan"; txt.textContent = t("запуск сетевых функций…"); return;
   }
-  if (state.info && !state.info.nmap) { dot.className = "dot mock"; txt.textContent = "демо-режим (нет nmap)"; return; }
-  dot.className = "dot ok"; txt.textContent = "готов";
+  if (state.info && !state.info.nmap) { dot.className = "dot mock"; txt.textContent = t("демо-режим (нет nmap)"); return; }
+  dot.className = "dot ok"; txt.textContent = t("готов");
 }
 
 // Пока у прибора нет IP (сеть ещё поднимается после загрузки), опрашиваем
@@ -379,8 +578,8 @@ async function refreshData() {
 
 /* ---------- навигация ---------- */
 function renderTabs() {
-  $("#tabbar").innerHTML = TABS.map((t) =>
-    `<button class="tab" data-tab="${t.key}">${I[t.icon]}<span>${t.title}</span></button>`).join("");
+  $("#tabbar").innerHTML = TABS.map((tb) =>
+    `<button class="tab" data-tab="${tb.key}">${I[tb.icon]}<span>${t(tb.title)}</span></button>`).join("");
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.addEventListener("click", () => show(b.dataset.tab)));
 }
@@ -414,7 +613,7 @@ function showReport() {
 }
 
 function show(tab) {
-  if (tab === "report" && state.scanning) { toast("Отчёт будет доступен после сканирования"); return; }
+  if (tab === "report" && state.scanning) { toast(t("Отчёт будет доступен после сканирования")); return; }
   state.tab = tab;
   $("#tabbar").querySelectorAll(".tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
@@ -464,7 +663,7 @@ function patchDashboard() {
     const chips = card.querySelectorAll(".sc-chip");
     const c = sc.counts || {};
     const vals = [["Критич.", c.high], ["Важно", c.medium], ["Низк.", c.low], ["Инфо", c.info]];
-    if (chips.length === vals.length) chips.forEach((ch, i) => { ch.textContent = `${vals[i][0]} ${vals[i][1] || 0}`; });
+    if (chips.length === vals.length) chips.forEach((ch, i) => { ch.textContent = `${t(vals[i][0])} ${vals[i][1] || 0}`; });
   }
   let ok = true;
   document.querySelectorAll(".row").forEach((row) => {
@@ -506,12 +705,12 @@ function moduleRow(m) {
     if (n) badge = `<span class="row-badge">${n}</span>`;
   }
   return `<div class="row" style="--accent:${m.accent}">
-    <button class="row-hit" data-mod="${m.key}" aria-label="${esc(m.title)}">
+    <button class="row-hit" data-mod="${m.key}" aria-label="${esc(t(m.title))}">
       <span class="ico">${I[m.icon]}</span>
     </button>
     <div class="row-text">
-      <span class="t-title">${m.title}</span>
-      <span class="t-sub">${m.sub}</span>
+      <span class="t-title">${esc(t(m.title))}</span>
+      <span class="t-sub">${esc(t(m.sub))}</span>
     </div>
     ${badge}
     <span class="row-go">${I.chevron}</span>
@@ -520,7 +719,7 @@ function moduleRow(m) {
 
 function viewDashboard() {
   const prog = state.scanning
-    ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">Запуск…</div><button class="stopbtn" id="stopBtn">Остановить сканирование</button></div>`
+    ? `<div class="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="lbl" id="plbl">${t("Запуск…")}</div><button class="stopbtn" id="stopBtn">${t("Остановить сканирование")}</button></div>`
     : "";
   // «Изменения» поднята наверх, прямо под кнопки скана; остальные модули
   // сохраняют свой порядок ниже.
@@ -532,12 +731,12 @@ function viewDashboard() {
     ${scoreCard()}
     <div class="scan-row">
     <div class="hero hero-iconclick scan-main ${dis}" id="scanBtn">
-      <span class="ic scan-hit" id="scanIcon" role="button" tabindex="0" aria-label="Запустить сканирование сети">${I.radar}</span>
-      <span>Сканировать сеть<span class="sub">${state.info ? esc(state.info.subnet) : "…"} · нажмите на иконку</span></span>
+      <span class="ic scan-hit" id="scanIcon" role="button" tabindex="0" aria-label="${esc(t("Запустить сканирование сети"))}">${I.radar}</span>
+      <span>${t("Сканировать сеть")}<span class="sub">${state.info ? esc(state.info.subnet) : "…"} · ${t("нажмите на иконку")}</span></span>
     </div>
     <div class="hero hero-iconclick scan-full ${dis}" id="fullBtn">
-      <span class="ic scan-hit" id="fullIcon" role="button" tabindex="0" aria-label="Полное сканирование">${I.radar}</span>
-      <span>Полное<br>сканирование</span>
+      <span class="ic scan-hit" id="fullIcon" role="button" tabindex="0" aria-label="${esc(t("Полное сканирование"))}">${I.radar}</span>
+      <span>${t("Полное")}<br>${t("сканирование")}</span>
     </div>
     </div>
     ${prog}
@@ -568,7 +767,7 @@ function scoreCard() {
   const col = scoreColor(sc.score);
   const chips = [["high", "Критич.", "var(--red)"], ["medium", "Важно", "var(--orange)"],
                  ["low", "Низк.", "var(--sky)"], ["info", "Инфо", "var(--muted)"]]
-    .map(([k, lbl, cc]) => `<span class="sc-chip" style="--c:${cc}">${lbl} ${c[k] || 0}</span>`).join("");
+    .map(([k, lbl, cc]) => `<span class="sc-chip" style="--c:${cc}">${t(lbl)} ${c[k] || 0}</span>`).join("");
   return `<div class="scorecard">
     <div class="sc-main">
       <div class="sc-num" style="color:${col}">${sc.score}<span>/100</span></div>
@@ -582,30 +781,30 @@ function scoreCard() {
 }
 
 function viewDevices() {
-  if (!state.hosts.length) return emptyBlock(I.devices, "Устройств пока нет", "Запустите сканирование сети на экране «Обзор».");
+  if (!state.hosts.length) return emptyBlock(I.devices, t("Устройств пока нет"), t("Запустите сканирование сети на экране «Обзор»."));
   const hosts = [...state.hosts].sort((a, b) =>
     (b.dtype === "self" ? 1 : 0) - (a.dtype === "self" ? 1 : 0)
     || (b.online ? 1 : 0) - (a.online ? 1 : 0));
   const cards = hosts.map((h) => {
     const isSelf = h.dtype === "self";
-    const title = h.name || h.hostname || h.vendor || "Устройство";
+    const title = h.name || h.hostname || h.vendor || t("Устройство");
     const online = !!h.online;
-    const dt = DTYPE_RU[h.dtype] || "";
+    const dt = dtypeRu(h.dtype);
     const accent = isSelf ? "var(--violet)" : (h.known ? "var(--green)" : "var(--sky)");
     return `<div class="card dev" style="--accent:${accent}">
       <span class="lead">${I.devices}<span class="odot ${online ? "on" : "off"}"></span></span>
       <div class="body">
-        <div class="l1">${esc(title)}${dt ? `<span class="dtype">${dt}</span>` : ""}${(!isSelf && h.known) ? `<span class="kbadge">своё</span>` : ""}</div>
+        <div class="l1">${esc(title)}${dt ? `<span class="dtype">${esc(dt)}</span>` : ""}${(!isSelf && h.known) ? `<span class="kbadge">${t("своё")}</span>` : ""}</div>
         <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
       </div>
-      <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="Изменить">${I.pencil}</button>
+      <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="${esc(t("Изменить"))}">${I.pencil}</button>
     </div>`;
   }).join("");
   const onCount = hosts.filter((h) => h.online).length;
   const clearBtn = state.scanning
     ? ""
-    : `<button class="btn-sec dev-clear" id="devClear"><span class="ic">${I.trash}</span><span>Очистить список</span></button>`;
-  return `<div class="wrap"><div class="section-title">${I.devices}<span>Устройства — ${state.hosts.length} (онлайн ${onCount})</span></div>${clearBtn}${cards}</div>`;
+    : `<button class="btn-sec dev-clear" id="devClear"><span class="ic">${I.trash}</span><span>${t("Очистить список")}</span></button>`;
+  return `<div class="wrap"><div class="section-title">${I.devices}<span>${t("Устройства")} — ${state.hosts.length} (${t("онлайн")} ${onCount})</span></div>${clearBtn}${cards}</div>`;
 }
 
 // Страница портов: открытые порты по каждому устройству, с кнопкой запуска (или повтора)
@@ -615,10 +814,10 @@ function viewPorts() {
   const withPorts = state.hosts
     .map((h) => ({ h, ports: state.services.filter((s) => s.ip === h.ip).sort((a, b) => a.port - b.port) }))
     .filter((x) => x.ports.length);
-  const btnLbl = scanning ? "Идёт сканирование…" : (withPorts.length ? "Пересканировать порты" : "Сканировать порты");
+  const btnLbl = scanning ? t("Идёт сканирование…") : (withPorts.length ? t("Пересканировать порты") : t("Сканировать порты"));
   const cards = withPorts.length
     ? withPorts.map(({ h, ports }) => {
-        const title = h.name || h.hostname || h.vendor || "Устройство";
+        const title = h.name || h.hostname || h.vendor || t("Устройство");
         const rows = ports.map((s) => `<span class="port-chip">${s.port}${s.name ? `<i>${esc(s.name)}</i>` : ""}</span>`).join("");
         return `<div class="card dev" style="--accent:var(--violet)">
           <span class="lead">${I.ports}</span>
@@ -629,15 +828,15 @@ function viewPorts() {
           </div>
         </div>`;
       }).join("")
-    : `<div class="empty">${I.ports}<div style="font-size:17px;font-weight:700;margin-top:10px">Порты ещё не проверялись</div><div style="margin-top:6px">Нажмите «Сканировать порты», чтобы проверить открытые порты найденных устройств.</div></div>`;
+    : `<div class="empty">${I.ports}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Порты ещё не проверялись")}</div><div style="margin-top:6px">${t("Нажмите «Сканировать порты», чтобы проверить открытые порты найденных устройств.")}</div></div>`;
   return `<div class="wrap">
     <div class="mod-top">
-      <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
-      <div class="section-title" style="margin:0">${I.ports}<span>Порты и сервисы${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
+      <button class="mod-back" id="modBack" aria-label="${esc(t("Назад"))}">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.ports}<span>${t("Порты и сервисы")}${withPorts.length ? ` — ${withPorts.length}` : ""}</span></div>
     </div>
     <div class="mod-actions">
-      <button class="hero" id="portScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">проверить открытые порты устройств</span></span></button>
-      <button class="btn-sec" id="deepScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>Глубокий анализ</span></button>
+      <button class="hero" id="portScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${btnLbl}<span class="sub">${t("проверить открытые порты устройств")}</span></span></button>
+      <button class="btn-sec" id="deepScan" ${(scanning || netDown()) ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${t("Глубокий анализ")}</span></button>
     </div>
     ${cards}
   </div>`;
@@ -650,97 +849,105 @@ function viewSettings() {
   const tgShown = (s.notify_channel || "telegram") === "telegram";
   const ws = state.wifi.status;
   const wline = ws && ws.connected
-    ? `Подключено: ${esc(ws.ssid)}${ws.signal ? ` · ${ws.signal}%` : ""}`
-    : (state.info && state.info.wifi ? "Не подключено" : "Wi-Fi недоступен на приборе");
+    ? `${t("Подключено")}: ${esc(ws.ssid)}${ws.signal ? ` · ${ws.signal}%` : ""}`
+    : (state.info && state.info.wifi ? t("Не подключено") : t("Wi-Fi недоступен на приборе"));
   return `<div class="wrap">
-    <div class="section-title">${I.gear}<span>Настройки</span></div>
+    <div class="section-title">${I.gear}<span>${t("Настройки")}</span></div>
 
     <div class="set-section">
-      <div class="set-head">${I.wifi}<span>Подключение к Wi-Fi</span></div>
+      <div class="set-head">${I.globe}<span>${t("Язык интерфейса")}</span></div>
+      <div class="lang-row">
+        <button class="lang-btn ${state.lang === "ru" ? "on" : ""}" data-lang="ru">Русский</button>
+        <button class="lang-btn ${state.lang === "en" ? "on" : ""}" data-lang="en">English</button>
+      </div>
+    </div>
+
+    <div class="set-section">
+      <div class="set-head">${I.wifi}<span>${t("Подключение к Wi-Fi")}</span></div>
       <div class="hint">${wline}</div>
-      <button class="hero" id="wifiOpen" style="margin-top:4px"><span class="ic">${I.wifi}</span><span>Выбрать сеть<span class="sub">подключить прибор к Wi-Fi</span></span></button>
+      <button class="hero" id="wifiOpen" style="margin-top:4px"><span class="ic">${I.wifi}</span><span>${t("Выбрать сеть")}<span class="sub">${t("подключить прибор к Wi-Fi")}</span></span></button>
     </div>
 
     <div class="set-section">
-      <div class="set-head">${I.radar}<span>Автосканирование</span></div>
-      <label class="switch-row"><span>Включить по расписанию</span><input type="checkbox" id="schedEnabled" ${s.sched_enabled ? "checked" : ""}><span class="switch"></span></label>
-      <div class="field"><label>Интервал</label><select id="schedInterval">
-        ${iv(30, "30 минут")}${iv(60, "1 час")}${iv(180, "3 часа")}${iv(360, "6 часов")}${iv(720, "12 часов")}${iv(1440, "24 часа")}
+      <div class="set-head">${I.radar}<span>${t("Автосканирование")}</span></div>
+      <label class="switch-row"><span>${t("Включить по расписанию")}</span><input type="checkbox" id="schedEnabled" ${s.sched_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="field"><label>${t("Интервал")}</label><select id="schedInterval">
+        ${iv(30, t("30 минут"))}${iv(60, t("1 час"))}${iv(180, t("3 часа"))}${iv(360, t("6 часов"))}${iv(720, t("12 часов"))}${iv(1440, t("24 часа"))}
       </select></div>
-      <div class="hint">По расписанию выполняется лёгкая проверка изменений (новые хосты/порты). Полный аудит, уязвимости и пароли запускаются только вручную.</div>
-      <label class="switch-row"><span>Оповещать о неизвестных устройствах</span><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label>
-      <div class="hint">Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».</div>
-      <div class="field"><label>Доп. подсети (через запятую)</label><input type="text" id="scanSubnets" value="${esc(s.scan_subnets || "")}" placeholder="10.0.0.0/24, 192.168.1.0/24"></div>
-      <div class="hint">Кроме локальной сети прибор также обойдёт эти подсети при обзоре, полном скане и проверке изменений (для офисов с несколькими сетями/VLAN).</div>
+      <div class="hint">${t("По расписанию выполняется лёгкая проверка изменений (новые хосты/порты). Полный аудит, уязвимости и пароли запускаются только вручную.")}</div>
+      <label class="switch-row"><span>${t("Оповещать о неизвестных устройствах")}</span><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label>
+      <div class="hint">${t("Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».")}</div>
+      <div class="field"><label>${t("Доп. подсети (через запятую)")}</label><input type="text" id="scanSubnets" value="${esc(s.scan_subnets || "")}" placeholder="10.0.0.0/24, 192.168.1.0/24"></div>
+      <div class="hint">${t("Кроме локальной сети прибор также обойдёт эти подсети при обзоре, полном скане и проверке изменений (для офисов с несколькими сетями/VLAN).")}</div>
     </div>
 
     <div class="set-section">
-      <div class="set-head">${I.alert}<span>Уведомления</span></div>
-      <label class="switch-row"><span>Присылать уведомления</span><input type="checkbox" id="notifyEnabled" ${s.notify_enabled ? "checked" : ""}><span class="switch"></span></label>
-      <div class="field"><label>Канал</label><select id="notifyChannel">
-        ${opt("notify_channel", "telegram", "Telegram-бот")}${opt("notify_channel", "webhook", "Вебхук (URL)")}
+      <div class="set-head">${I.alert}<span>${t("Уведомления")}</span></div>
+      <label class="switch-row"><span>${t("Присылать уведомления")}</span><input type="checkbox" id="notifyEnabled" ${s.notify_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="field"><label>${t("Канал")}</label><select id="notifyChannel">
+        ${opt("notify_channel", "telegram", t("Telegram-бот"))}${opt("notify_channel", "webhook", t("Вебхук (URL)"))}
       </select></div>
       <div id="tgFields" style="${tgShown ? "" : "display:none"}">
-        <div class="field"><label>Токен бота</label><input type="text" id="tgToken" value="${esc(s.notify_telegram_token || "")}" placeholder="123456:ABC-DEF…"></div>
-        <div class="field"><label>Chat ID</label><input type="text" id="tgChat" value="${esc(s.notify_telegram_chat || "")}" placeholder="например, 123456789"></div>
+        <div class="field"><label>${t("Токен бота")}</label><input type="text" id="tgToken" value="${esc(s.notify_telegram_token || "")}" placeholder="123456:ABC-DEF…"></div>
+        <div class="field"><label>Chat ID</label><input type="text" id="tgChat" value="${esc(s.notify_telegram_chat || "")}" placeholder="${esc(t("например, 123456789"))}"></div>
       </div>
       <div id="whFields" style="${tgShown ? "display:none" : ""}">
-        <div class="field"><label>URL вебхука</label><input type="text" id="whUrl" value="${esc(s.notify_webhook_url || "")}" placeholder="https://…"></div>
+        <div class="field"><label>${t("URL вебхука")}</label><input type="text" id="whUrl" value="${esc(s.notify_webhook_url || "")}" placeholder="https://…"></div>
       </div>
-      <div class="field"><label>Минимальная важность</label><select id="notifyMinSev">
-        ${opt("notify_min_sev", "info", "Любая")}${opt("notify_min_sev", "low", "Низкая и выше")}${opt("notify_min_sev", "medium", "Средняя и выше")}${opt("notify_min_sev", "high", "Только высокая")}
+      <div class="field"><label>${t("Минимальная важность")}</label><select id="notifyMinSev">
+        ${opt("notify_min_sev", "info", t("Любая"))}${opt("notify_min_sev", "low", t("Низкая и выше"))}${opt("notify_min_sev", "medium", t("Средняя и выше"))}${opt("notify_min_sev", "high", t("Только высокая"))}
       </select></div>
-      <div class="hint">Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).</div>
-      <button class="btn-sec" id="setTest" style="width:100%;margin-top:12px"><span class="ic">${I.alert}</span>Отправить тест</button>
+      <div class="hint">${t("Текстовые поля удобнее заполнять с телефона или ПК по адресу прибора (см. вкладку «Прибор»).")}</div>
+      <button class="btn-sec" id="setTest" style="width:100%;margin-top:12px"><span class="ic">${I.alert}</span>${t("Отправить тест")}</button>
     </div>
 
     <div class="set-section">
-      <div class="set-head">${I.key}<span>Свои заводские пароли</span></div>
-      <div class="hint">При проверке паролей прибор также пробует эти пары на веб-панелях устройств (HTTP Basic-auth, по одной попытке). Добавляйте сюда дефолтные логины новых устройств — без изменения кода.</div>
-      <div class="pw-head"><span>Устройство</span><span>Логин</span><span>Пароль</span><span></span></div>
+      <div class="set-head">${I.key}<span>${t("Свои заводские пароли")}</span></div>
+      <div class="hint">${t("При проверке паролей прибор также пробует эти пары на веб-панелях устройств (HTTP Basic-auth, по одной попытке). Добавляйте сюда дефолтные логины новых устройств — без изменения кода.")}</div>
+      <div class="pw-head"><span>${t("Устройство")}</span><span>${t("Логин")}</span><span>${t("Пароль")}</span><span></span></div>
       <div id="pwTable">${pwRows(s.pw_custom || [])}</div>
-      <button class="pw-add" id="pwAdd">+ Добавить строку</button>
+      <button class="pw-add" id="pwAdd">${t("+ Добавить строку")}</button>
     </div>
 
     <div class="set-section">
-      <div class="set-head">${I.volume}<span>Звук</span></div>
-      <div class="hint">Активный buzzer на приборе (GPIO18). Каждый сигнал — свой ритм, чтобы отличать на слух.</div>
-      <label class="switch-row"><span>Звук при нажатии</span><input type="checkbox" id="soundClick" ${s.sound_click ? "checked" : ""}><span class="switch"></span></label>
-      <label class="switch-row"><span>Звук о завершении сканирования</span><input type="checkbox" id="soundDone" ${s.sound_done ? "checked" : ""}><span class="switch"></span></label>
-      <label class="switch-row"><span>Звук загрузки системы</span><input type="checkbox" id="soundBoot" ${s.sound_boot ? "checked" : ""}><span class="switch"></span></label>
+      <div class="set-head">${I.volume}<span>${t("Звук")}</span></div>
+      <div class="hint">${t("Активный buzzer на приборе (GPIO18). Каждый сигнал — свой ритм, чтобы отличать на слух.")}</div>
+      <label class="switch-row"><span>${t("Звук при нажатии")}</span><input type="checkbox" id="soundClick" ${s.sound_click ? "checked" : ""}><span class="switch"></span></label>
+      <label class="switch-row"><span>${t("Звук о завершении сканирования")}</span><input type="checkbox" id="soundDone" ${s.sound_done ? "checked" : ""}><span class="switch"></span></label>
+      <label class="switch-row"><span>${t("Звук загрузки системы")}</span><input type="checkbox" id="soundBoot" ${s.sound_boot ? "checked" : ""}><span class="switch"></span></label>
     </div>
 
     <div class="set-section">
-      <div class="set-head">${I.radar}<span>Параметры сканера (nmap)</span></div>
-      <div class="hint">Ограничения нагрузки под мощность прибора. Меньше — легче и бережнее к слабому железу, но медленнее. 0 — без ограничения (по умолчанию nmap).</div>
-      <div class="field"><label>Макс. параллелизм (одновременные пробы)</label><input type="number" id="nmapParallelism" min="0" max="256" value="${esc(s.nmap_max_parallelism)}"></div>
-      <div class="field"><label>Макс. повторов зонда</label><input type="number" id="nmapRetries" min="0" max="10" value="${esc(s.nmap_max_retries)}"></div>
-      <div class="field"><label>Таймаут на хост, сек (0 — без)</label><input type="number" id="nmapHostTimeout" min="0" max="3600" value="${esc(s.nmap_host_timeout)}"></div>
+      <div class="set-head">${I.radar}<span>${t("Параметры сканера (nmap)")}</span></div>
+      <div class="hint">${t("Ограничения нагрузки под мощность прибора. Меньше — легче и бережнее к слабому железу, но медленнее. 0 — без ограничения (по умолчанию nmap).")}</div>
+      <div class="field"><label>${t("Макс. параллелизм (одновременные пробы)")}</label><input type="number" id="nmapParallelism" min="0" max="256" value="${esc(s.nmap_max_parallelism)}"></div>
+      <div class="field"><label>${t("Макс. повторов зонда")}</label><input type="number" id="nmapRetries" min="0" max="10" value="${esc(s.nmap_max_retries)}"></div>
+      <div class="field"><label>${t("Таймаут на хост, сек (0 — без)")}</label><input type="number" id="nmapHostTimeout" min="0" max="3600" value="${esc(s.nmap_host_timeout)}"></div>
     </div>
 
     <div class="btn-row">
-      <button class="hero" id="setSave" style="width:auto;padding:14px 22px">Сохранить</button>
+      <button class="hero" id="setSave" style="width:auto;padding:14px 22px">${t("Сохранить")}</button>
     </div>
     <div id="setMsg" class="set-msg"></div>
 
     <div class="set-section" style="margin-top:14px">
-      <div class="set-head">${I.target}<span>Калибровка экрана</span></div>
-      <div class="hint">Нужна один раз — если касание промахивается мимо точки. Запуск только по нажатию на иконку, чтобы не задеть случайно при сохранении настроек.</div>
+      <div class="set-head">${I.target}<span>${t("Калибровка экрана")}</span></div>
+      <div class="hint">${t("Нужна один раз — если касание промахивается мимо точки. Запуск только по нажатию на иконку, чтобы не задеть случайно при сохранении настроек.")}</div>
       <div class="hero hero-iconclick" id="calibBtn" style="margin-top:10px;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 10px 30px rgba(219,39,119,.25)">
-        <span class="ic scan-hit" id="calibIcon" role="button" tabindex="0" aria-label="Запустить калибровку экрана">${I.target}</span>
-        <span>Калибровка тача<span class="sub">5 точек · нажмите на иконку</span></span>
+        <span class="ic scan-hit" id="calibIcon" role="button" tabindex="0" aria-label="${esc(t("Запустить калибровку экрана"))}">${I.target}</span>
+        <span>${t("Калибровка тача")}<span class="sub">${t("5 точек · нажмите на иконку")}</span></span>
       </div>
     </div>
   </div>`;
 }
 
 function pwRows(list) {
-  if (!list || !list.length) return `<div class="pw-empty">Пока пусто — добавьте строку ниже.</div>`;
+  if (!list || !list.length) return `<div class="pw-empty">${t("Пока пусто — добавьте строку ниже.")}</div>`;
   return list.map((e, i) => `<div class="pw-row" data-i="${i}">
-    <input type="text" class="pw-name" value="${esc(e.name || "")}" placeholder="роутер X">
+    <input type="text" class="pw-name" value="${esc(e.name || "")}" placeholder="${esc(t("роутер X"))}">
     <input type="text" class="pw-user" value="${esc(e.user || "")}" placeholder="admin">
     <input type="text" class="pw-pass" value="${esc(e.password || "")}" placeholder="admin">
-    <button class="pw-del" data-i="${i}" aria-label="Удалить">✕</button>
+    <button class="pw-del" data-i="${i}" aria-label="${esc(t("Удалить"))}">✕</button>
   </div>`).join("");
 }
 
@@ -753,6 +960,7 @@ function collectSettings() {
     password: r.querySelector(".pw-pass").value,
   })).filter((e) => e.user || e.password);
   return {
+    lang: state.lang,
     sched_enabled: chk("schedEnabled"),
     sched_interval_min: parseInt(val("schedInterval"), 10),
     notify_enabled: chk("notifyEnabled"),
@@ -807,19 +1015,38 @@ async function saveSettings() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(collectSettings()),
     });
-    setMsg("Сохранено.", "ok");
+    setMsg(t("Сохранено."), "ok");
     return true;
-  } catch { setMsg("Ошибка сохранения.", "err"); return false; }
+  } catch { setMsg(t("Ошибка сохранения."), "err"); return false; }
 }
 
 async function testNotify() {
   if (!(await saveSettings())) return;
-  setMsg("Отправка теста…", "");
+  setMsg(t("Отправка теста…"), "");
   try {
     const r = await api("/api/notify/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (r.ok) setMsg("Тест отправлен — проверьте канал.", "ok");
-    else setMsg("Не удалось: " + (r.error || "ошибка"), "err");
-  } catch { setMsg("Не удалось отправить тест.", "err"); }
+    if (r.ok) setMsg(t("Тест отправлен — проверьте канал."), "ok");
+    else setMsg(t("Не удалось: ") + (r.error || t("ошибка")), "err");
+  } catch { setMsg(t("Не удалось отправить тест."), "err"); }
+}
+
+// Переключение языка из настроек: сохранить, обновить всё без перезагрузки.
+async function setLang(lang) {
+  if (lang === state.lang) return;
+  const cur = collectSettings();           // сохранить несохранённые правки формы
+  cur.lang = lang;
+  state.lang = lang;
+  state.settings = { ...state.settings, ...cur };
+  document.documentElement.lang = lang;
+  renderTabs();
+  show("settings");                        // перерисовать настройки на новом языке
+  setStatus(); renderBattery(); renderHealth();
+  try {
+    await api("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cur),
+    });
+  } catch { /* язык всё равно применён в интерфейсе */ }
 }
 
 function editDevice(ip) {
@@ -829,12 +1056,12 @@ function editDevice(ip) {
   ov.innerHTML = `
     <div style="background:#141c2b;border:1px solid #2b3a57;border-radius:16px;max-width:460px;width:100%;padding:22px;display:flex;flex-direction:column;gap:14px">
       <div style="font-size:18px;font-weight:800;color:var(--sky)">${esc(h.name || h.hostname || h.ip)}</div>
-      <div class="field"><label>Имя устройства</label><input type="text" id="edName" value="${esc(h.name || "")}" placeholder="${esc(h.hostname || h.vendor || "например, Телефон Ани")}"></div>
-      <label class="switch-row"><span>Это моё устройство (доверенное)</span><input type="checkbox" id="edKnown" ${h.known ? "checked" : ""}><span class="switch"></span></label>
+      <div class="field"><label>${t("Имя устройства")}</label><input type="text" id="edName" value="${esc(h.name || "")}" placeholder="${esc(h.hostname || h.vendor || t("например, Телефон Ани"))}"></div>
+      <label class="switch-row"><span>${t("Это моё устройство (доверенное)")}</span><input type="checkbox" id="edKnown" ${h.known ? "checked" : ""}><span class="switch"></span></label>
       <div style="font-size:13px;color:var(--muted)">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
       <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
-        <button class="hero" id="edCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
-        <button class="hero" id="edSave" style="width:auto;padding:12px 20px">Сохранить</button>
+        <button class="hero" id="edCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">${t("Отмена")}</button>
+        <button class="hero" id="edSave" style="width:auto;padding:12px 20px">${t("Сохранить")}</button>
       </div>
     </div>`;
   document.body.appendChild(ov);
@@ -858,13 +1085,12 @@ function devName(ip) {
   const h = state.hosts.find((x) => x.ip === ip);
   if (!h) return "";
   if (h.name || h.hostname) return h.name || h.hostname;
-  const dt = DTYPE_RU[h.dtype];                 // запасной вариант — тип устройства (кроме общего «устройство»)
-  return (dt && h.dtype !== "device") ? dt : "";
+  return h.dtype && h.dtype !== "device" ? dtypeRu(h.dtype) : "";  // запасной вариант — тип устройства
 }
 
 function findingCard(f) {
   const sev = ["high", "medium", "low"].includes(f.severity) ? f.severity : "low";
-  const name = f.severity === "info" ? "Инфо" : { high: "Высокий", medium: "Средний", low: "Низкий" }[sev];
+  const name = f.severity === "info" ? t("Инфо") : t({ high: "Высокий", medium: "Средний", low: "Низкий" }[sev]);
   const dn = f.ip ? devName(f.ip) : "";
   const head = (dn ? `<b style="color:var(--sky)">${esc(dn)}</b> · ` : "") + (f.ip ? esc(f.ip) + " · " : "");
   return `<div class="card sev ${sev}">
@@ -885,13 +1111,13 @@ const FIND_ORDER = ["Уязвимость", "Пароль", "Опасный се
 const FIND_ICON = { "Уязвимость": "bug", "Пароль": "key", "Опасный сервис": "alert", "IoT": "bug", "SNMP": "folderkey", "Роутер": "router", "Wi-Fi": "wifi", "WPS": "lock", "Deauth": "shield", "MITM": "shieldalert", "Устройство": "devices", "Папки": "folderusers", "Принтеры": "printer", "Камеры": "cctv", "DNS": "globe", "UDP": "globe", "Экспозиция": "globecheck", "Скорость": "activity", "Изменение": "diff" };
 
 function viewFindings() {
-  if (!state.findings.length) return emptyBlock(I.check, "Проблем не найдено", "Запустите анализ, чтобы проверить сеть.");
+  if (!state.findings.length) return emptyBlock(I.check, t("Проблем не найдено"), t("Запустите анализ, чтобы проверить сеть."));
   const groups = {};
   state.findings.forEach((f) => { const c = f.category || "Прочее"; (groups[c] = groups[c] || []).push(f); });
   const cats = [...FIND_ORDER.filter((c) => groups[c]), ...Object.keys(groups).filter((c) => !FIND_ORDER.includes(c))];
   const html = cats.map((c) =>
-    `<div class="find-group"><div class="find-head">${I[FIND_ICON[c]] || I.alert}<span>${esc(c)} — ${groups[c].length}</span></div>${groups[c].map(findingCard).join("")}</div>`).join("");
-  return `<div class="wrap"><div class="section-title">${I.alert}<span>Находки — ${state.findings.length}</span></div>${html}</div>`;
+    `<div class="find-group"><div class="find-head">${I[FIND_ICON[c]] || I.alert}<span>${esc(t(c))} — ${groups[c].length}</span></div>${groups[c].map(findingCard).join("")}</div>`).join("");
+  return `<div class="wrap"><div class="section-title">${I.alert}<span>${t("Находки")} — ${state.findings.length}</span></div>${html}</div>`;
 }
 
 function openModule(key) { state.module = key; show("module"); }
@@ -904,8 +1130,8 @@ async function clearModuleHistory(cats) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category: c }),
       });
-    toast("История очищена");
-  } catch { toast("Не удалось очистить"); }
+    toast(t("История очищена"));
+  } catch { toast(t("Не удалось очистить")); }
   await refreshData();
   _reportStale = true;
   if (state.tab === "module") show("module");
@@ -916,8 +1142,8 @@ async function clearModuleHistory(cats) {
 async function clearDevices() {
   try {
     await api("/api/devices/clear", { method: "POST" });
-    toast("Список очищен");
-  } catch { toast("Не удалось очистить"); }
+    toast(t("Список очищен"));
+  } catch { toast(t("Не удалось очистить")); }
   await refreshData();
   _reportStale = true;
   if (state.tab === "devices") show("devices");
@@ -928,13 +1154,13 @@ async function clearDevices() {
 function fmtAgo(ts) {
   if (!ts) return "";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return "только что";
+  if (s < 60) return t("только что");
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} мин назад`;
+  if (m < 60) return `${m} ${t("мин назад")}`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h} ч назад`;
+  if (h < 24) return `${h} ${t("ч назад")}`;
   const d = Math.floor(h / 24);
-  return `${d} дн назад`;
+  return `${d} ${t("дн назад")}`;
 }
 
 // цвет качества для плиток задержки
@@ -990,18 +1216,19 @@ function speedPanel() {
   const allV = [...hist, last].flatMap((e) => [e.down || 0, e.up || 0]);
   const scale = niceScale(Math.max(...allV, 1));
   const tiles = [
-    ["Пинг", last.ping, "мс", speedQuality("ping", last.ping)],
-    ["Джиттер", last.jitter, "мс", speedQuality("jitter", last.jitter)],
+    ["Пинг", last.ping, t("мс"), speedQuality("ping", last.ping)],
+    ["Джиттер", last.jitter, t("мс"), speedQuality("jitter", last.jitter)],
     ["Потери", last.loss, "%", speedQuality("loss", last.loss)],
   ].map(([l, v, u, c]) =>
-    `<div class="spd-tile"><div class="spd-tile-v" style="color:${c}">${v != null ? v : "—"}<small>${u}</small></div><div class="spd-tile-l">${l}</div></div>`).join("");
+    `<div class="spd-tile"><div class="spd-tile-v" style="color:${c}">${v != null ? v : "—"}<small>${u}</small></div><div class="spd-tile-l">${t(l)}</div></div>`).join("");
   const chart = speedHistChart(hist);
+  const mbit = t("Мбит/с");
   return `<div class="spd-panel">
-    ${speedBar("Загрузка ↓", last.down, "Мбит/с", "var(--green)", scale)}
-    ${speedBar("Отдача ↑", last.up, "Мбит/с", "var(--sky)", scale)}
+    ${speedBar(t("Загрузка ↓"), last.down, mbit, "var(--green)", scale)}
+    ${speedBar(t("Отдача ↑"), last.up, mbit, "var(--sky)", scale)}
     <div class="spd-tiles">${tiles}</div>
-    ${chart ? `<div class="spd-chart-wrap"><div class="spd-chart-head"><span>Динамика</span><div class="spd-legend"><span><i style="background:var(--green)"></i>загрузка</span><span><i style="background:var(--sky)"></i>отдача</span></div></div>${chart}</div>` : ""}
-    ${last.ts ? `<div class="spd-when">Последний замер: ${fmtAgo(last.ts)}</div>` : ""}
+    ${chart ? `<div class="spd-chart-wrap"><div class="spd-chart-head"><span>${t("Динамика")}</span><div class="spd-legend"><span><i style="background:var(--green)"></i>${t("загрузка")}</span><span><i style="background:var(--sky)"></i>${t("отдача")}</span></div></div>${chart}</div>` : ""}
+    ${last.ts ? `<div class="spd-when">${t("Последний замер: ")}${fmtAgo(last.ts)}</div>` : ""}
   </div>`;
 }
 
@@ -1013,22 +1240,22 @@ function viewModule(key) {
   const items = modFindings(m);
   const scanning = state.scanning;
   const btn = scanning
-    ? `<span class="ic">${I.radar}</span><span>Идёт сканирование…</span>`
-    : `<span class="ic">${I.radar}</span><span>${items.length ? "Пересканировать" : "Сканировать"}<span class="sub">${esc(m.sub)}</span></span>`;
+    ? `<span class="ic">${I.radar}</span><span>${t("Идёт сканирование…")}</span>`
+    : `<span class="ic">${I.radar}</span><span>${items.length ? t("Пересканировать") : t("Сканировать")}<span class="sub">${esc(t(m.sub))}</span></span>`;
   const panel = (key === "speed") ? speedPanel() : "";
   const body = items.length
     ? panel + items.map(findingCard).join("")
-    : (panel || `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">Пока нет данных</div><div style="margin-top:6px">Нажмите «Сканировать», чтобы проверить.</div></div>`);
+    : (panel || `<div class="empty">${I[m.icon]}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Пока нет данных")}</div><div style="margin-top:6px">${t("Нажмите «Сканировать», чтобы проверить.")}</div></div>`);
   const clearBtn = (items.length && !scanning)
-    ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>Очистить историю</span></button>`
+    ? `<button class="btn-sec" id="modClear"><span class="ic">${I.trash}</span><span>${t("Очистить историю")}</span></button>`
     : "";
   const udpBtn = (key === "dns" && !scanning)
-    ? `<button class="btn-sec" id="udpScan" ${netDown() ? "disabled" : ""}><span class="ic">${I.radar}</span><span>UDP-скан портов</span></button>`
+    ? `<button class="btn-sec" id="udpScan" ${netDown() ? "disabled" : ""}><span class="ic">${I.radar}</span><span>${t("UDP-скан портов")}</span></button>`
     : "";
   return `<div class="wrap">
     <div class="mod-top">
-      <button class="mod-back" id="modBack" aria-label="Назад">${I.chevron}</button>
-      <div class="section-title" style="margin:0">${I[m.icon]}<span>${esc(m.title)}${items.length ? ` — ${items.length}` : ""}</span></div>
+      <button class="mod-back" id="modBack" aria-label="${esc(t("Назад"))}">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I[m.icon]}<span>${esc(t(m.title))}${items.length ? ` — ${items.length}` : ""}</span></div>
     </div>
     <div class="mod-actions">
       <button class="hero" id="modScan" ${(scanning || netDown()) ? "disabled" : ""}>${btn}</button>
@@ -1053,7 +1280,7 @@ async function loadWifi() {
     const [st, ls] = await Promise.all([api("/api/wifi/status"), api("/api/wifi/list")]);
     state.wifi.status = st;
     state.wifi.nets = (ls && ls.networks) || [];
-  } catch { state.wifi.msg = "Не удалось получить список сетей"; state.wifi.err = true; }
+  } catch { state.wifi.msg = t("Не удалось получить список сетей"); state.wifi.err = true; }
   state.wifi.loading = false;
   if (state.tab === "wifinet") show("wifinet");
 }
@@ -1071,44 +1298,44 @@ function viewWifiNet() {
   const statusBlock = `<div class="wifi-status">
     <span class="ws-dot ${ws && ws.connected ? "on" : "off"}"></span>
     <div class="ws-text">
-      <b>${ws && ws.connected ? esc(ws.ssid) : "Не подключено"}</b>
-      <span>${ws && ws.connected ? `сигнал ${ws.signal}%${ws.ip ? " · " + esc(ws.ip) : ""}` : "выберите сеть ниже"}</span>
+      <b>${ws && ws.connected ? esc(ws.ssid) : t("Не подключено")}</b>
+      <span>${ws && ws.connected ? `${t("сигнал ")}${ws.signal}%${ws.ip ? " · " + esc(ws.ip) : ""}` : t("выберите сеть ниже")}</span>
     </div>
   </div>`;
   const msg = w.msg ? `<div class="set-msg ${w.err ? "err" : "ok"}">${esc(w.msg)}</div>` : "";
   let list;
   if (w.loading) {
-    list = `<div class="empty">${I.wifi}<div style="margin-top:10px">Поиск сетей…</div></div>`;
+    list = `<div class="empty">${I.wifi}<div style="margin-top:10px">${t("Поиск сетей…")}</div></div>`;
   } else if (!w.nets.length) {
-    list = `<div class="empty">${I.wifi}<div style="font-size:17px;font-weight:700;margin-top:10px">Сети не найдены</div><div style="margin-top:6px">Нажмите «Обновить», чтобы искать снова.</div></div>`;
+    list = `<div class="empty">${I.wifi}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Сети не найдены")}</div><div style="margin-top:6px">${t("Нажмите «Обновить», чтобы искать снова.")}</div></div>`;
   } else {
     list = w.nets.map((n) => {
       if (w.sel === n.ssid) {
         return `<div class="net-connect">
           <div class="nc-title">${esc(n.ssid)}</div>
           ${n.secured
-            ? `<input type="password" id="wifiPass" placeholder="пароль сети" autocomplete="off">`
-            : `<div class="hint">Открытая сеть — пароль не нужен.</div>`}
+            ? `<input type="password" id="wifiPass" placeholder="${esc(t("пароль сети"))}" autocomplete="off">`
+            : `<div class="hint">${t("Открытая сеть — пароль не нужен.")}</div>`}
           <div class="btn-row" style="margin:0">
-            <button class="hero" id="wifiGo" ${w.busy ? "disabled" : ""} style="width:auto;padding:12px 20px">${w.busy ? "Подключение…" : "Подключиться"}</button>
-            <button class="hero" id="wifiCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
+            <button class="hero" id="wifiGo" ${w.busy ? "disabled" : ""} style="width:auto;padding:12px 20px">${w.busy ? t("Подключение…") : t("Подключиться")}</button>
+            <button class="hero" id="wifiCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">${t("Отмена")}</button>
           </div>
         </div>`;
       }
       return `<button class="net ${n.active ? "active" : ""}" data-ssid="${esc(n.ssid)}" data-sec="${n.secured ? 1 : 0}">
         <span class="net-ssid">${esc(n.ssid)}</span>
-        <span class="net-meta">${n.active ? "подключено · " : ""}${n.secured ? `<span class="net-lock">${I.lock}</span>` : "открытая"}${signalBars(n.signal)}</span>
+        <span class="net-meta">${n.active ? t("подключено · ") : ""}${n.secured ? `<span class="net-lock">${I.lock}</span>` : t("открытая")}${signalBars(n.signal)}</span>
       </button>`;
     }).join("");
   }
   return `<div class="wrap">
     <div class="mod-top">
-      <button class="mod-back" id="wifiBack" aria-label="Назад">${I.chevron}</button>
-      <div class="section-title" style="margin:0">${I.wifi}<span>Подключение к Wi-Fi</span></div>
+      <button class="mod-back" id="wifiBack" aria-label="${esc(t("Назад"))}">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.wifi}<span>${t("Подключение к Wi-Fi")}</span></div>
     </div>
     ${statusBlock}
     ${msg}
-    <button class="hero" id="wifiRefresh" ${w.loading ? "disabled" : ""} style="margin:4px 0 12px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>Обновить список</span></button>
+    <button class="hero" id="wifiRefresh" ${w.loading ? "disabled" : ""} style="margin:4px 0 12px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>${t("Обновить список")}</span></button>
     ${list}
   </div>`;
 }
@@ -1129,17 +1356,17 @@ async function connectWifi(ssid, password) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ssid, password }),
     });
-  } catch { r = { ok: false, error: "нет связи с прибором" }; }
+  } catch { r = { ok: false, error: t("нет связи с прибором") }; }
   state.wifi.busy = false;
   if (r && r.ok) {
     state.wifi.sel = null;
-    state.wifi.msg = "Подключено к «" + ssid + "».";
+    state.wifi.msg = state.lang === "en" ? `Connected to "${ssid}".` : "Подключено к «" + ssid + "».";
     state.wifi.err = false;
-    toast("Wi-Fi подключён");
+    toast(t("Wi-Fi подключён"));
     await loadWifi();           // обновляем статус + список
     await refreshData();        // подсеть/ip могли измениться
   } else {
-    state.wifi.msg = "Не удалось подключиться: " + ((r && r.error) || "ошибка");
+    state.wifi.msg = (state.lang === "en" ? "Failed to connect: " : "Не удалось подключиться: ") + ((r && r.error) || t("ошибка"));
     state.wifi.err = true;
     show("wifinet");
   }
@@ -1186,19 +1413,19 @@ async function loadChannels() {
 function viewChannels() {
   const c = state.channels;
   const back = `<div class="mod-top">
-      <button class="mod-back" id="chanBack" aria-label="Назад">${I.chevron}</button>
-      <div class="section-title" style="margin:0">${I.chart}<span>Каналы Wi-Fi 2.4 ГГц</span></div>
+      <button class="mod-back" id="chanBack" aria-label="${esc(t("Назад"))}">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.chart}<span>${t("Каналы Wi-Fi 2.4 ГГц")}</span></div>
     </div>`;
-  const refresh = `<button class="hero" id="chanRefresh" ${c.loading ? "disabled" : ""} style="margin:4px 0 12px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>${c.loading ? "Сканирование эфира…" : "Обновить"}</span></button>`;
+  const refresh = `<button class="hero" id="chanRefresh" ${c.loading ? "disabled" : ""} style="margin:4px 0 12px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>${c.loading ? t("Сканирование эфира…") : t("Обновить")}</span></button>`;
   if (c.loading && !c.nets.length) {
-    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="margin-top:10px">Сканирование эфира…</div></div></div>`;
+    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="margin-top:10px">${t("Сканирование эфира…")}</div></div></div>`;
   }
   if (c.err) {
-    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="font-size:17px;font-weight:700;margin-top:10px">Нет связи с прибором</div></div></div>`;
+    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Нет связи с прибором")}</div></div></div>`;
   }
   const nets24 = c.nets.filter((n) => n.chan >= 1 && n.chan <= 14);
   if (!nets24.length) {
-    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="font-size:17px;font-weight:700;margin-top:10px">Сети 2.4 ГГц не найдены</div><div style="margin-top:6px">${c.nets.length ? "Рядом только сети 5 ГГц — прибор их не видит." : "Нажмите «Обновить»."}</div></div></div>`;
+    return `<div class="wrap">${back}${refresh}<div class="empty">${I.chart}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Сети 2.4 ГГц не найдены")}</div><div style="margin-top:6px">${c.nets.length ? t("Рядом только сети 5 ГГц — прибор их не видит.") : t("Нажмите «Обновить».")}</div></div></div>`;
   }
   const byCh = {};
   nets24.forEach((n) => { byCh[n.chan] = (byCh[n.chan] || 0) + 1; });
@@ -1208,14 +1435,21 @@ function viewChannels() {
   [1, 6, 11].forEach((cc) => { load[cc] = nets24.filter((n) => Math.abs(n.chan - cc) <= 4).length; });
   const best = [1, 6, 11].reduce((a, b) => (load[b] < load[a] ? b : a), 1);
   let rec, warn;
+  const en = state.lang === "en";
   if (![1, 6, 11].includes(ourCh)) {
-    rec = `Прибор на канале ${ourCh ?? "?"} — он перекрывается с соседними. В настройках роутера (2.4 ГГц) выберите канал ${best}, сейчас он наименее занят.`;
+    rec = en
+      ? `The device is on channel ${ourCh ?? "?"} — it overlaps with neighbors. In the router settings (2.4 GHz) pick channel ${best}, it's the least busy now.`
+      : `Прибор на канале ${ourCh ?? "?"} — он перекрывается с соседними. В настройках роутера (2.4 ГГц) выберите канал ${best}, сейчас он наименее занят.`;
     warn = true;
   } else if (ourCh !== best && load[ourCh] - load[best] >= 2) {
-    rec = `Канал ${best} сейчас свободнее вашего ${ourCh} — можно переключить роутер на него.`;
+    rec = en
+      ? `Channel ${best} is freer than your ${ourCh} right now — you can switch the router to it.`
+      : `Канал ${best} сейчас свободнее вашего ${ourCh} — можно переключить роутер на него.`;
     warn = true;
   } else {
-    rec = `Канал ${ourCh} выбран удачно — менять не нужно.`;
+    rec = en
+      ? `Channel ${ourCh} is a good choice — no need to change.`
+      : `Канал ${ourCh} выбран удачно — менять не нужно.`;
     warn = false;
   }
   const recColor = warn ? "var(--orange)" : "var(--green)";
@@ -1229,18 +1463,18 @@ function viewChannels() {
   }
   const triple = [1, 6, 11].map((cc) => `${cc}: ${load[cc]}`).join("  ·  ");
   const sorted = [...nets24].sort((a, b) => a.chan - b.chan || b.signal - a.signal);
-  const rows = sorted.map((n) => `<div class="chan-net ${n.active ? "our" : ""}"><span class="cn-ch">${n.chan}</span><span class="cn-ssid">${esc(n.ssid || "(скрытая)")}${n.active ? ` <span class="cn-badge">вы здесь</span>` : ""}</span><span class="cn-sig">${signalBars(n.signal)}</span></div>`).join("");
+  const rows = sorted.map((n) => `<div class="chan-net ${n.active ? "our" : ""}"><span class="cn-ch">${n.chan}</span><span class="cn-ssid">${esc(n.ssid || t("(скрытая)"))}${n.active ? ` <span class="cn-badge">${t("вы здесь")}</span>` : ""}</span><span class="cn-sig">${signalBars(n.signal)}</span></div>`).join("");
   return `<div class="wrap">
     ${back}
     ${refresh}
     <div style="border:1px solid ${recColor};background:color-mix(in srgb, ${recColor} 12%, transparent);color:#e7edf5;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14.5px">${esc(rec)}</div>
     <div class="chan-chart">${bars.join("")}</div>
-    <div class="hint" style="text-align:center;margin:2px 0 14px">Высота столбца — число сетей на канале. <span style="color:var(--violet)">фиолетовый</span> — ваш, <span style="color:var(--green)">зелёный</span> — рекомендуемый.</div>
+    <div class="hint" style="text-align:center;margin:2px 0 14px">${t("Высота столбца — число сетей на канале. ")}<span style="color:var(--violet)">${t("фиолетовый")}</span>${t(" — ваш, ")}<span style="color:var(--green)">${t("зелёный")}</span>${t(" — рекомендуемый.")}</div>
     <div class="card" style="flex-direction:column;align-items:stretch;gap:2px;margin-bottom:14px">
-      <div class="info-row"><span>Нагрузка 1 / 6 / 11 (с перекрытием)</span><b>${triple}</b></div>
-      <div class="info-row" style="border:none"><span>Всего сетей 2.4 ГГц</span><b>${nets24.length}</b></div>
+      <div class="info-row"><span>${t("Нагрузка 1 / 6 / 11 (с перекрытием)")}</span><b>${triple}</b></div>
+      <div class="info-row" style="border:none"><span>${t("Всего сетей 2.4 ГГц")}</span><b>${nets24.length}</b></div>
     </div>
-    <div class="section-title" style="font-size:16px">${I.wifi}<span>Сети по каналам</span></div>
+    <div class="section-title" style="font-size:16px">${I.wifi}<span>${t("Сети по каналам")}</span></div>
     <div class="chan-list">${rows}</div>
   </div>`;
 }
@@ -1249,15 +1483,15 @@ function viewLogs() {
   const lines = state.logs.length
     ? state.logs.map((l) =>
         `<div class="log-line"><span class="log-t">${esc(l.t)}</span>${l.cat ? `<span class="log-cat">${esc(l.cat)}</span>` : ""}<span class="log-msg">${esc(l.msg)}</span></div>`).join("")
-    : `<div class="empty">${I.list}<div style="font-size:17px;font-weight:700;margin-top:10px">Журнал пуст</div><div style="margin-top:6px">Запустите любой анализ — здесь появятся подробности: какие панели и порты проверялись и что обнаружено.</div></div>`;
+    : `<div class="empty">${I.list}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Журнал пуст")}</div><div style="margin-top:6px">${t("Запустите любой анализ — здесь появятся подробности: какие панели и порты проверялись и что обнаружено.")}</div></div>`;
   return `<div class="wrap">
     <div class="mod-top">
-      <button class="mod-back" id="logBack" aria-label="Назад">${I.chevron}</button>
-      <div class="section-title" style="margin:0">${I.list}<span>Журнал анализа</span></div>
+      <button class="mod-back" id="logBack" aria-label="${esc(t("Назад"))}">${I.chevron}</button>
+      <div class="section-title" style="margin:0">${I.list}<span>${t("Журнал анализа")}</span></div>
     </div>
     <div class="btn-row" style="margin:4px 0 12px">
-      <button class="hero" id="logRefresh" style="width:auto;padding:12px 18px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>Обновить</span></button>
-      <button class="hero" id="logClear" style="width:auto;padding:12px 18px;background:#1b2536;box-shadow:none">Очистить</button>
+      <button class="hero" id="logRefresh" style="width:auto;padding:12px 18px;background:#334155;box-shadow:none"><span class="ic">${I.refresh}</span><span>${t("Обновить")}</span></button>
+      <button class="hero" id="logClear" style="width:auto;padding:12px 18px;background:#1b2536;box-shadow:none">${t("Очистить")}</button>
     </div>
     <div class="logbox">${lines}</div>
   </div>`;
@@ -1267,21 +1501,21 @@ function viewAbout() {
   const i = state.info || {};
   const ws = state.wifi.status;
   return `<div class="wrap">
-    <div class="section-title">${I.info}<span>О приборе</span></div>
+    <div class="section-title">${I.info}<span>${t("О приборе")}</span></div>
     <div class="card" style="flex-direction:column;align-items:flex-start;gap:10px">
-      <div>Открыть с телефона или ПК в этой сети:</div>
+      <div>${t("Открыть с телефона или ПК в этой сети:")}</div>
       <div class="addr">http://${esc(i.ip || "—")}:${esc(i.port || "")}</div>
-      ${i.pin ? `<div style="margin-top:6px">PIN для доступа из сети:</div><div class="addr">${esc(i.pin)}</div>` : ""}
+      ${i.pin ? `<div style="margin-top:6px">${t("PIN для доступа из сети:")}</div><div class="addr">${esc(i.pin)}</div>` : ""}
     </div>
     <div class="card" style="flex-direction:column;align-items:stretch">
-	  <div class="info-row"><span>Автор</span><b>Gudrat Mehdiyev</b></div>
-      <div class="info-row"><span>Версия</span><b>${esc(i.version || "—")}</b></div>
-      <div class="info-row"><span>Движок</span><b>${i.nmap ? "nmap" : "демо (нет nmap)"}</b></div>
-      <div class="info-row" style="border:none"><span>Сеть Wi-Fi</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
+	  <div class="info-row"><span>${t("Автор")}</span><b>Gudrat Mehdiyev</b></div>
+      <div class="info-row"><span>${t("Версия")}</span><b>${esc(i.version || "—")}</b></div>
+      <div class="info-row"><span>${t("Движок")}</span><b>${i.nmap ? "nmap" : t("демо (нет nmap)")}</b></div>
+      <div class="info-row" style="border:none"><span>${t("Сеть Wi-Fi")}</span><b>${ws && ws.connected ? esc(ws.ssid) : "—"}</b></div>
     </div>
-    <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>Журнал анализа<span class="sub">что прибор делал и что обнаружил</span></span></button>
-    <button class="hero" id="poweroffBtn" style="margin-top:4px;background:linear-gradient(135deg,#b91c1c,#7f1d1d);box-shadow:0 10px 30px rgba(185,28,28,.25)"><span class="ic">${I.power}</span><span>Выключить прибор<span class="sub">корректно завершить перед снятием питания</span></span></button>
-    <div class="empty" style="padding:16px">Оборонительный аудит только своей сети.</div>
+    <button class="hero" id="logsBtn" style="background:#334155;box-shadow:none"><span class="ic">${I.list}</span><span>${t("Журнал анализа")}<span class="sub">${t("что прибор делал и что обнаружил")}</span></span></button>
+    <button class="hero" id="poweroffBtn" style="margin-top:4px;background:linear-gradient(135deg,#b91c1c,#7f1d1d);box-shadow:0 10px 30px rgba(185,28,28,.25)"><span class="ic">${I.power}</span><span>${t("Выключить прибор")}<span class="sub">${t("корректно завершить перед снятием питания")}</span></span></button>
+    <div class="empty" style="padding:16px">${t("Оборонительный аудит только своей сети.")}</div>
   </div>`;
 }
 
@@ -1301,9 +1535,9 @@ function wire() {
   if (fullIcon) {
     const runFull = () => {
       if (state.scanning) return;
-      confirmRun("Полное сканирование",
-        "Стереть все найденные данные по всем пунктам (устройства, порты и находки) и выполнить новое полное сканирование сети? Включает проверку внешней экспозиции — прибор узнает ваш публичный IP через внешний STUN-сервер (наружу уходит только запрос адреса, без имени и данных).",
-        () => startScan("full_reset"), "Сканировать");
+      confirmRun(t("Полное сканирование"),
+        t("Стереть все найденные данные по всем пунктам (устройства, порты и находки) и выполнить новое полное сканирование сети? Включает проверку внешней экспозиции — прибор узнает ваш публичный IP через внешний STUN-сервер (наружу уходит только запрос адреса, без имени и данных)."),
+        () => startScan("full_reset"), t("Сканировать"));
     };
     fullIcon.addEventListener("click", runFull);
     fullIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); runFull(); } });
@@ -1329,6 +1563,8 @@ function wire() {
     if (tgf) tgf.style.display = tg ? "" : "none";
     if (whf) whf.style.display = tg ? "none" : "";
   });
+  document.querySelectorAll(".lang-btn").forEach((b) =>
+    b.addEventListener("click", () => setLang(b.dataset.lang)));
   const sv = $("#setSave"); if (sv) sv.addEventListener("click", saveSettings);
   const ts = $("#setTest"); if (ts) ts.addEventListener("click", testNotify);
   const pa = $("#pwAdd"); if (pa) pa.addEventListener("click", pwAdd);
@@ -1339,9 +1575,9 @@ function wire() {
   const ps = $("#portScan"); if (ps) ps.addEventListener("click", () => { if (state.scanning) return; startScan("ports", "ports"); });
   const ds = $("#deepScan"); if (ds) ds.addEventListener("click", () => {
     if (state.scanning) return;
-    confirmRun("Глубокий анализ портов",
-      "Проверит все 65535 TCP-портов на каждом устройстве — находит бэкдоры и админки на нестандартных портах. Идёт заметно дольше обычного скана и обновляет находки «Опасные сервисы». Запустить?",
-      () => startScan("deep_ports", "ports"), "Запустить");
+    confirmRun(t("Глубокий анализ портов"),
+      t("Проверит все 65535 TCP-портов на каждом устройстве — находит бэкдоры и админки на нестандартных портах. Идёт заметно дольше обычного скана и обновляет находки «Опасные сервисы». Запустить?"),
+      () => startScan("deep_ports", "ports"), t("Запустить"));
   });
 
   // кнопки правки устройства (только на вкладке устройств)
@@ -1349,9 +1585,9 @@ function wire() {
     b.addEventListener("click", () => editDevice(b.dataset.edit)));
   const dc = $("#devClear"); if (dc) dc.addEventListener("click", () => {
     if (state.scanning) return;
-    confirmRun("Очистить список",
-      "Удалить все найденные устройства и их открытые порты? Список заполнится заново при следующем сканировании сети.",
-      clearDevices, "Очистить");
+    confirmRun(t("Очистить список"),
+      t("Удалить все найденные устройства и их открытые порты? Список заполнится заново при следующем сканировании сети."),
+      clearDevices, t("Очистить"));
   });
 
   // страница модуля: назад + скан/пересканировать
@@ -1371,7 +1607,11 @@ function wire() {
     if (state.scanning) return;
     const m = MODULES.find((x) => x.key === state.module);
     if (!m || !modCats(m).length) return;
-    confirmRun("Очистить историю", `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`, () => clearModuleHistory(modCats(m)), "Очистить");
+    confirmRun(t("Очистить историю"),
+      state.lang === "en"
+        ? `Delete the findings of the "${t(m.title)}" module? Data returns on the next scan.`
+        : `Удалить найденные записи модуля «${m.title}»? Данные вернутся при следующем сканировании.`,
+      () => clearModuleHistory(modCats(m)), t("Очистить"));
   });
 
   // кнопка остановки (видна во время скана)
@@ -1381,12 +1621,12 @@ function wire() {
   const lo = $("#logsBtn"); if (lo) lo.addEventListener("click", openLogs);
   const po = $("#poweroffBtn");
   if (po) po.addEventListener("click", () => confirmRun(
-    "Выключить прибор",
-    "Корректно завершить работу и выключить прибор? Когда экран погаснет, можно снять питание тумблером.",
+    t("Выключить прибор"),
+    t("Корректно завершить работу и выключить прибор? Когда экран погаснет, можно снять питание тумблером."),
     async () => {
       try { await api("/api/poweroff", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
-      toast("Прибор выключается…");
-    }, "Выключить"));
+      toast(t("Прибор выключается…"));
+    }, t("Выключить")));
   const lbk = $("#logBack"); if (lbk) lbk.addEventListener("click", () => show("about"));
   const lrf = $("#logRefresh"); if (lrf) lrf.addEventListener("click", loadLogs);
   const lcl = $("#logClear"); if (lcl) lcl.addEventListener("click", clearLogs);
@@ -1426,8 +1666,8 @@ function startCalibration() {
     const [x, y] = targets[idx];
     ov.innerHTML = `
       <div style="position:absolute;top:0;left:0;right:0;text-align:center;padding:22px 16px">
-        <div style="font-size:19px;font-weight:700">Калибровка тача</div>
-        <div style="color:#8ea0b8;margin-top:6px">Коснитесь центра прицела пальцем</div>
+        <div style="font-size:19px;font-weight:700">${t("Калибровка тача")}</div>
+        <div style="color:#8ea0b8;margin-top:6px">${t("Коснитесь центра прицела пальцем")}</div>
         <div style="color:#38bdf8;font-weight:700;margin-top:8px">${idx + 1} / ${targets.length}</div>
       </div>
       <div style="position:absolute;left:${x}px;top:${y}px;transform:translate(-50%,-50%);width:64px;height:64px">
@@ -1447,33 +1687,33 @@ function startCalibration() {
   }
 
   async function submit() {
-    ov.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8ea0b8">Расчёт калибровки…</div>`;
+    ov.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8ea0b8">${t("Расчёт калибровки…")}</div>`;
     let res;
     try {
       res = await api("/api/calib", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ points: collected, screen: [W, H] }),
       });
-    } catch { res = { error: "Нет связи с прибором" }; }
+    } catch { res = { error: t("Нет связи с прибором") }; }
     showResult(res);
   }
 
   function showResult(res) {
     const ok = res && !res.error;
-    const note = ok ? (res.note || "Калибровка сохранена.") : (res.error || "Ошибка калибровки.");
+    const note = ok ? (res.note || t("Калибровка сохранена.")) : (res.error || t("Ошибка калибровки."));
     ov.innerHTML = `
       <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center">
-        <div style="font-size:22px;font-weight:800;color:${ok ? "#34d399" : "#f87171"}">${ok ? "Готово" : "Ошибка"}</div>
+        <div style="font-size:22px;font-weight:800;color:${ok ? "#34d399" : "#f87171"}">${ok ? t("Готово") : t("Ошибка")}</div>
         <div style="color:#c3d0e0;max-width:520px">${note}</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">
-          ${ok ? `<button class="hero" id="cbReboot" style="width:auto;padding:14px 22px">Перезагрузить прибор</button>` : ""}
-          <button class="hero" id="cbRetry" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">Повторить</button>
-          <button class="hero" id="cbClose" style="width:auto;padding:14px 22px;background:#1b2536;box-shadow:none">Закрыть</button>
+          ${ok ? `<button class="hero" id="cbReboot" style="width:auto;padding:14px 22px">${t("Перезагрузить прибор")}</button>` : ""}
+          <button class="hero" id="cbRetry" style="width:auto;padding:14px 22px;background:#334155;box-shadow:none">${t("Повторить")}</button>
+          <button class="hero" id="cbClose" style="width:auto;padding:14px 22px;background:#1b2536;box-shadow:none">${t("Закрыть")}</button>
         </div>
       </div>`;
     const by = (id) => ov.querySelector(id);
     if (by("#cbReboot")) by("#cbReboot").addEventListener("click", async () => {
-      by("#cbReboot").textContent = "Перезагрузка…";
+      by("#cbReboot").textContent = t("Перезагрузка…");
       try { await api("/api/reboot", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
     });
     by("#cbRetry").addEventListener("click", () => { ov.remove(); startCalibration(); });
@@ -1487,7 +1727,7 @@ function startCalibration() {
 /* ---------- сканирование ---------- */
 async function startScan(type, after) {
   if (state.scanning) return;
-  if (netDown()) { toast("Нет подключения к сети"); return; }
+  if (netDown()) { toast(t("Нет подключения к сети")); return; }
   state.afterRoute = after || null;
   state.afterType = type;
   // Остаёмся на текущем экране и показываем состояние скана на месте — не дёргаем
@@ -1501,11 +1741,11 @@ async function startScan(type, after) {
       body: JSON.stringify({ type }),
     });
     state.currentJob = job_id;
-    if (busy) { toast("Уже идёт сканирование — показываю его"); state.afterRoute = null; state.afterType = null; }
+    if (busy) { toast(t("Уже идёт сканирование — показываю его")); state.afterRoute = null; state.afterType = null; }
     // Общий пульс (syncActive) теперь ведёт прогресс, подгружает результаты
     // и завершает/переходит, когда задача заканчивается — так следуют и другие клиенты.
   } catch {
-    toast("Ошибка запуска анализа");
+    toast(t("Ошибка запуска анализа"));
     state.scanning = false; state.afterRoute = null; state.afterType = null;
     setStatus(); liveRerender();
   }
@@ -1514,7 +1754,7 @@ async function startScan(type, after) {
 async function stopScan() {
   if (!state.currentJob) return;
   const b = $("#stopBtn");
-  if (b) { b.disabled = true; b.textContent = "Останавливаю…"; }
+  if (b) { b.disabled = true; b.textContent = t("Останавливаю…"); }
   try {
     await api("/api/jobs/" + state.currentJob + "/stop", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
@@ -1531,8 +1771,8 @@ function confirmRun(title, text, onOk, okLabel) {
       <div style="font-size:18px;font-weight:800;color:#f472b6">${esc(title)}</div>
       <div style="color:#c3d0e0;line-height:1.5">${esc(text)}</div>
       <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
-        <button class="hero" id="cfCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">Отмена</button>
-        <button class="hero" id="cfOk" style="width:auto;padding:12px 20px">${esc(okLabel || "Проверить")}</button>
+        <button class="hero" id="cfCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">${t("Отмена")}</button>
+        <button class="hero" id="cfOk" style="width:auto;padding:12px 20px">${esc(okLabel || t("Проверить"))}</button>
       </div>
     </div>`;
   document.body.appendChild(ov);
@@ -1618,9 +1858,9 @@ function kbRender() {
       : `<span class="kb-gap" style="flex:1.4"></span>`}
     <button class="kb-key kb-fn" data-k="__mode" style="flex:1.6">${modeLbl}</button>
     <button class="kb-key kb-fn" data-k="__lang" style="flex:1.4">${KB.lang === "en" ? "RU" : "EN"}</button>
-    <button class="kb-key" data-k=" " style="flex:4">пробел</button>
+    <button class="kb-key" data-k=" " style="flex:4">${t("пробел")}</button>
     <button class="kb-key kb-fn" data-k="__bs" style="flex:1.6">⌫</button>
-    <button class="kb-key kb-fn kb-done" data-k="__done" style="flex:1.8">Готово</button>
+    <button class="kb-key kb-fn kb-done" data-k="__done" style="flex:1.8">${t("Готово")}</button>
   </div>`;
   KB.el.innerHTML = html;
 }
