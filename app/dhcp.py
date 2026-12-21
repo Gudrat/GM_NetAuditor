@@ -16,6 +16,7 @@ import socket
 import threading
 
 from . import db, log
+from .i18n import tr
 
 _NAMES: dict = {}          # mac (lower) -> hostname из DHCP
 _lock = threading.Lock()
@@ -83,9 +84,11 @@ def _listen() -> None:
     try:
         s.bind(("", 67))                        # DHCP-сервер слушает 67; приём широковещаний клиентов
     except OSError as e:
-        log.log(f"DHCP-перехват имён не запущен: {e}", "dhcp")
+        log.log(tr(f"DHCP-перехват имён не запущен: {e}",
+                   f"DHCP name capture not started: {e}"), "dhcp")
         return
-    log.log("DHCP-перехват имён активен (UDP 67, пассивно)", "dhcp")
+    log.log(tr("DHCP-перехват имён активен (UDP 67, пассивно)",
+               "DHCP name capture active (UDP 67, passive)"), "dhcp")
     while True:
         try:
             data, _ = s.recvfrom(2048)

@@ -104,8 +104,9 @@ def _tcp_open(ip: str, port: int, timeout: float = 3.0) -> bool:
 
 def _exposure_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Экспозиция")
-    log.log("Проверка внешней экспозиции: публичный IP (STUN) + порты", "exposure")
-    _set(jid, step="Определяю публичный IP…", progress=20)
+    log.log(tr("Проверка внешней экспозиции: публичный IP (STUN) + порты",
+               "External exposure check: public IP (STUN) + ports"), "exposure")
+    _set(jid, step=tr("Определяю публичный IP…", "Determining public IP…"), progress=20)
     pub = _stun_public_ip()
     if not pub:
         db.add_finding(
@@ -117,7 +118,7 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
                "restricted). External reachability can't be checked without it."),
             tr("Повторите позже или проверьте доступ в интернет.",
                "Try again later or check internet access."))
-        _set(jid, summary="Публичный IP не определён")
+        _set(jid, summary=tr("Публичный IP не определён", "Public IP not determined"))
         return 1
 
     if _is_private(pub) or _is_cgnat(pub):
@@ -134,7 +135,8 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
                "impossible without the provider."),
             tr("Это хорошо для безопасности. Действий не требуется.",
                "This is good for security. No action needed."))
-        _set(jid, summary="Прямой экспозиции нет (за NAT)")
+        _set(jid, summary=tr("Прямой экспозиции нет (за NAT)",
+                             "No direct exposure (behind NAT)"))
         return 1
 
     db.add_finding(
@@ -148,7 +150,8 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
            "Check below which ports are actually open to the outside."))
     n = 1
 
-    _set(jid, step="Проверяю доступность портов из интернета…", progress=55)
+    _set(jid, step=tr("Проверяю доступность портов из интернета…",
+                      "Checking port reachability from the internet…"), progress=55)
     exposed = []
     items = list(_EXPOSE_PORTS.items())
     for i, (port, (label, sev)) in enumerate(items):
@@ -188,8 +191,10 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
                "For full certainty check from outside — e.g. from a phone on mobile data."))
         n += 1
 
-    _set(jid, summary=(f"Открыто портов наружу: {len(exposed)}" if exposed
-                       else "Открытых портов наружу не найдено"))
+    _set(jid, summary=(tr(f"Открыто портов наружу: {len(exposed)}",
+                          f"Ports open to the outside: {len(exposed)}") if exposed
+                       else tr("Открытых портов наружу не найдено",
+                               "No ports open to the outside found")))
     return n
 
 __all__ = ['_EXPOSE_PORTS', '_exposure_scan', '_is_cgnat', '_stun_parse', '_stun_public_ip', '_tcp_open']

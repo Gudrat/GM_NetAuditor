@@ -49,6 +49,10 @@ const I = {
    t(s) -> EN-перевод при lang==="en", иначе сама русская строка.
    Новый модуль добавляет свои строки сюда (один словарь) + оборачивает их в t(). */
 const I18N_EN = {
+  // теги-каналы журнала
+  "скан": "scan", "пароли": "passwords", "порты": "ports", "находка": "finding",
+  // словесная оценка безопасности
+  "Отлично": "Excellent", "Хорошо": "Good", "Средне": "Fair", "Слабо": "Weak", "Критично": "Critical",
   "Сменить язык": "Change language",
   "Результаты поиска записаны на текущем языке и будут сброшены. Запустите сканирование заново после смены языка.":
     "Scan results are stored in the current language and will be reset. Run a new scan after changing the language.",
@@ -663,7 +667,7 @@ function patchDashboard() {
     const num = card.querySelector(".sc-num");
     if (num && num.firstChild) { num.firstChild.nodeValue = sc.score; num.style.color = col; }
     const grade = card.querySelector(".sc-grade");
-    if (grade && grade.lastChild) { grade.lastChild.nodeValue = sc.grade; grade.style.color = col; }
+    if (grade && grade.lastChild) { grade.lastChild.nodeValue = t(sc.grade); grade.style.color = col; }
     const chips = card.querySelectorAll(".sc-chip");
     const c = sc.counts || {};
     const vals = [["Критич.", c.high], ["Важно", c.medium], ["Низк.", c.low], ["Инфо", c.info]];
@@ -776,7 +780,7 @@ function scoreCard() {
     <div class="sc-main">
       <div class="sc-num" style="color:${col}">${sc.score}<span>/100</span></div>
       <div class="sc-meta">
-        <div class="sc-grade" style="color:${col}"><span class="ic">${I.gauge}</span>${esc(sc.grade)}</div>
+        <div class="sc-grade" style="color:${col}"><span class="ic">${I.gauge}</span>${esc(t(sc.grade))}</div>
         <div class="sc-chips">${chips}</div>
       </div>
     </div>
@@ -1504,7 +1508,7 @@ function viewChannels() {
 function viewLogs() {
   const lines = state.logs.length
     ? state.logs.map((l) =>
-        `<div class="log-line"><span class="log-t">${esc(l.t)}</span>${l.cat ? `<span class="log-cat">${esc(l.cat)}</span>` : ""}<span class="log-msg">${esc(l.msg)}</span></div>`).join("")
+        `<div class="log-line"><span class="log-t">${esc(l.t)}</span>${l.cat ? `<span class="log-cat">${esc(t(l.cat))}</span>` : ""}<span class="log-msg">${esc(l.msg)}</span></div>`).join("")
     : `<div class="empty">${I.list}<div style="font-size:17px;font-weight:700;margin-top:10px">${t("Журнал пуст")}</div><div style="margin-top:6px">${t("Запустите любой анализ — здесь появятся подробности: какие панели и порты проверялись и что обнаружено.")}</div></div>`;
   return `<div class="wrap">
     <div class="mod-top">

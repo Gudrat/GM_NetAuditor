@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, dhcp, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import NMAP, _check_cancel, _nmap, _parse_hosts, _set, _valid_target
 
 # ---- обнаружение -------------------------------------------------------------
@@ -231,7 +232,7 @@ def _snmp_scan(jid: str, target: str | None = None) -> int:
     for i, h in enumerate(hosts):
         _check_cancel()
         ip = h["ip"]
-        _set(jid, step=f"SNMP: проверка {ip}…",
+        _set(jid, step=tr(f"SNMP: проверка {ip}…", f"SNMP: checking {ip}…"),
              progress=int(95 * i / max(1, len(hosts))))
         desc = _snmp_probe(ip)
         if desc is None:
@@ -254,9 +255,10 @@ def _snmp_scan(jid: str, target: str | None = None) -> int:
                "перейдите на SNMPv3 с аутентификацией.",
                "Change the SNMP community or disable SNMP v1/v2c; move to SNMPv3 "
                "with authentication if possible."))
-    log.log(f"SNMP «public»: проверено {len(hosts)}, найдено {found}", "snmp")
-    _set(jid, summary=(f"SNMP «public»: найдено {found}" if found
-                       else "SNMP «public» не найден"))
+    log.log(tr(f"SNMP «public»: проверено {len(hosts)}, найдено {found}",
+               f"SNMP \"public\": {len(hosts)} checked, {found} found"), "snmp")
+    _set(jid, summary=(tr(f"SNMP «public»: найдено {found}", f"SNMP \"public\": {found} found")
+                       if found else tr("SNMP «public» не найден", "SNMP \"public\" not found")))
     return found
 
 

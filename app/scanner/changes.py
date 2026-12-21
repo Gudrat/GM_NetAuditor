@@ -34,12 +34,13 @@ from .ports_services import _scan_ports
 
 def _changes_scan(jid: str, target: str | None = None) -> None:
     subnet = target or netinfo.guess_subnet()
-    _set(jid, step=f"Обнаружение устройств в {subnet}…", progress=10)
+    _set(jid, step=tr(f"Обнаружение устройств в {subnet}…",
+                      f"Discovering devices on {subnet}…"), progress=10)
     _discover_all(target, jid)
-    _set(jid, step="Сканирование портов…", progress=45)
+    _set(jid, step=tr("Сканирование портов…", "Scanning ports…"), progress=45)
     _scan_ports(jid, None, fast=True)  # только открытые порты — легко для прибора
     _classify_hosts()
-    _set(jid, step="Сравнение с базовой линией…", progress=90)
+    _set(jid, step=tr("Сравнение с базовой линией…", "Comparing with baseline…"), progress=90)
 
     current = _snapshot()
     db.clear_findings("Изменение")
@@ -55,7 +56,8 @@ def _changes_scan(jid: str, target: str | None = None) -> None:
                "Run again to see what changed."),
             tr("Запускайте периодически, чтобы замечать чужие устройства и новые порты.",
                "Run periodically to catch unknown devices and new ports."))
-        _set(jid, summary=f"База сохранена: {len(current['hosts'])} устройств")
+        _set(jid, summary=tr(f"База сохранена: {len(current['hosts'])} устройств",
+                             f"Baseline saved: {len(current['hosts'])} devices"))
         return
 
     try:
@@ -64,7 +66,8 @@ def _changes_scan(jid: str, target: str | None = None) -> None:
         base = {"hosts": {}, "services": {}}
     n = _diff_findings(base, current)
     db.set_state("baseline", json.dumps(current))  # продвигаем эталон вперёд
-    _set(jid, summary=(f"Изменений: {n}" if n else "Изменений нет"))
+    _set(jid, summary=(tr(f"Изменений: {n}", f"Changes: {n}") if n
+                       else tr("Изменений нет", "No changes")))
 
 
 def _snapshot() -> dict:

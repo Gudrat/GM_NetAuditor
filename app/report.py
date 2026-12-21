@@ -9,18 +9,31 @@ CSS, поэтому открывается и печатается где уго
 """
 
 import html
+import json
 import time
 
 from . import __version__, db, netinfo
+from .i18n import get_lang, tr
 
+# метки важности: (ru, en, цвет)
 _SEV = {
-    "high": ("Критично", "#dc2626"),
-    "medium": ("Важно", "#ea580c"),
-    "low": ("Низкое", "#0284c7"),
-    "info": ("Инфо", "#475569"),
+    "high": ("Критично", "Critical", "#dc2626"),
+    "medium": ("Важно", "Important", "#ea580c"),
+    "low": ("Низкое", "Low", "#0284c7"),
+    "info": ("Инфо", "Info", "#475569"),
 }
 _CATS = ["Уязвимость", "Пароль", "Опасный сервис", "IoT", "SNMP", "Роутер", "Wi-Fi",
          "Deauth", "MITM", "Устройство", "Принтеры", "DNS", "UDP", "Изменение"]
+# перевод названий категорий (ключ БД → английское название)
+_CAT_EN = {
+    "Уязвимость": "Vulnerability", "Пароль": "Password", "Опасный сервис": "Risky service",
+    "IoT": "IoT", "SNMP": "SNMP", "Роутер": "Router", "Wi-Fi": "Wi-Fi", "Deauth": "Deauth",
+    "MITM": "MITM", "Устройство": "Device", "Принтеры": "Printers", "DNS": "DNS",
+    "UDP": "UDP", "Изменение": "Change", "Камеры": "Cameras", "Папки": "Shares",
+    "Экспозиция": "Exposure", "WPS": "WPS", "Прочее": "Other",
+}
+_GRADE_EN = {"Отлично": "Excellent", "Хорошо": "Good", "Средне": "Fair",
+             "Слабо": "Weak", "Критично": "Critical"}
 
 
 def _esc(s) -> str:
@@ -37,34 +50,47 @@ def _grade_color(score: int) -> str:
     return "#dc2626"
 
 
-_USB_SCRIPT = """<script>
+def _usb_script() -> str:
+    """USB-скрипт отчёта со строками на языке интерфейса."""
+    s = {
+        "ready": tr("USB готова: ", "USB ready: "),
+        "detected": tr("USB-флешка обнаружена", "USB drive detected"),
+        "none": tr("USB-флешка не вставлена", "No USB drive inserted"),
+        "saving": tr("Сохраняю на флешку…", "Saving to USB…"),
+        "saved": tr("Сохранено на флешку: ", "Saved to USB: "),
+        "err": tr("Ошибка: ", "Error: "),
+        "failed": tr("не удалось сохранить", "failed to save"),
+        "neterr": tr("Ошибка сети при сохранении", "Network error while saving"),
+    }
+    return """<script>
 (function(){
   var b=document.getElementById('usbSaveBtn'), h=document.getElementById('usbHint');
+  var S=%s;
   function poll(){
     fetch('/api/usb').then(function(r){return r.json();}).then(function(u){
       var present = !!(u && u.present);
       b.disabled = !present;
       if(present){
-        h.textContent = u.mount ? ('USB готова: '+u.mount) : 'USB-флешка обнаружена';
+        h.textContent = u.mount ? (S.ready+u.mount) : S.detected;
         h.className='usb-hint ok';
       } else {
-        h.textContent='USB-флешка не вставлена';
+        h.textContent=S.none;
         h.className='usb-hint';
       }
     }).catch(function(){});
   }
   b.addEventListener('click', function(){
     if(b.disabled) return;
-    b.disabled=true; h.textContent='Сохраняю на флешку…'; h.className='usb-hint';
+    b.disabled=true; h.textContent=S.saving; h.className='usb-hint';
     fetch('/api/report/save', {method:'POST'}).then(function(r){return r.json();}).then(function(res){
-      if(res && res.ok){ h.textContent='Сохранено на флешку: '+res.file; h.className='usb-hint ok'; }
-      else { h.textContent='Ошибка: '+((res && res.error) || 'не удалось сохранить'); h.className='usb-hint err'; }
+      if(res && res.ok){ h.textContent=S.saved+res.file; h.className='usb-hint ok'; }
+      else { h.textContent=S.err+((res && res.error) || S.failed); h.className='usb-hint err'; }
       setTimeout(poll, 1500);
-    }).catch(function(){ h.textContent='Ошибка сети при сохранении'; h.className='usb-hint err'; setTimeout(poll, 1500); });
+    }).catch(function(){ h.textContent=S.neterr; h.className='usb-hint err'; setTimeout(poll, 1500); });
   });
   poll(); setInterval(poll, 4000);
 })();
-</script>"""
+</script>""" % json.dumps(s)
 
 
 def build_html(local: bool = False) -> str:
@@ -85,8 +111,8 @@ def build_html(local: bool = False) -> str:
               [c for c in groups if c not in _CATS]
 
     chips = "".join(
-        f'<span class="chip" style="background:{_SEV[s][1]}">'
-        f'{_SEV[s][0]}: {counts.get(s, 0)}</span>'
+        f'<span class="chip" style="background:{_SEV[s][2]}">'
+        f'{tr(_SEV[s][0], _SEV[s][1])}: {counts.get(s, 0)}</span>'
         for s in ("high", "medium", "low", "info"))
 
     blocks = []
@@ -94,7 +120,9 @@ def build_html(local: bool = False) -> str:
         items = groups[cat]
         rows = []
         for f in items:
-            label, color = _SEV.get(f.get("severity"), ("—", "#475569"))
+            sv = _SEV.get(f.get("severity"))
+            label = tr(sv[0], sv[1]) if sv else "—"
+            color = sv[2] if sv else "#475569"
             where = f' · {_esc(f.get("ip"))}' if f.get("ip") else ""
             rec = f.get("recommendation")
             rows.append(
@@ -102,13 +130,13 @@ def build_html(local: bool = False) -> str:
                 f'<span class="sev" style="background:{color}">{label}</span>'
                 f'<b>{_esc(f.get("title"))}</b><span class="where">{where}</span>'
                 f'</div><div class="f-d">{_esc(f.get("detail"))}</div>'
-                + (f'<div class="f-r"><u>Рекомендация:</u> {_esc(rec)}</div>'
+                + (f'<div class="f-r"><u>{tr("Рекомендация:", "Recommendation:")}</u> {_esc(rec)}</div>'
                    if rec else "")       # блок рекомендации — только если она есть
                 + "</div>")
         blocks.append(
-            f'<h2>{_esc(cat)} <span class="cnt">{len(items)}</span></h2>'
+            f'<h2>{_esc(tr(cat, _CAT_EN.get(cat, cat)))} <span class="cnt">{len(items)}</span></h2>'
             + "".join(rows))
-    findings_html = "".join(blocks) or "<p class='ok'>Находок нет.</p>"
+    findings_html = "".join(blocks) or f"<p class='ok'>{tr('Находок нет.', 'No findings.')}</p>"
 
     host_rows = []
     for h in sorted(hosts, key=lambda x: db._ip_sort_key(x["ip"])):
@@ -119,7 +147,7 @@ def build_html(local: bool = False) -> str:
             f"<tr><td>{_esc(h['ip'])}</td><td>{_esc(h.get('mac'))}</td>"
             f"<td>{_esc(h.get('vendor'))}</td><td>{_esc(name)}</td></tr>")
     hosts_html = ("".join(host_rows)
-                  or "<tr><td colspan=4>Устройства не обнаружены</td></tr>")
+                  or f"<tr><td colspan=4>{tr('Устройства не обнаружены', 'No devices found')}</td></tr>")
 
     # Панель инструментов зависит от того, где смотрят отчёт: на приборе (киоск)
     # печать не работает, поэтому предлагаем «Сохранить на флешку»; из браузера в
@@ -127,20 +155,23 @@ def build_html(local: bool = False) -> str:
     # нет — навигацией занимается нижнее меню приложения.
     if local:
         bar = ('<div class="bar">'
-               '<button id="usbSaveBtn" disabled>Сохранить на флешку</button>'
-               '<span id="usbHint" class="usb-hint">USB-флешка не вставлена</span>'
+               f'<button id="usbSaveBtn" disabled>{tr("Сохранить на флешку", "Save to USB")}</button>'
+               f'<span id="usbHint" class="usb-hint">{tr("USB-флешка не вставлена", "No USB drive inserted")}</span>'
                '</div>')
-        usb_script = _USB_SCRIPT
+        usb_script = _usb_script()
     else:
         bar = ('<div class="bar">'
-               '<button onclick="window.print()">Печать / Сохранить в PDF</button>'
+               f'<button onclick="window.print()">{tr("Печать / Сохранить в PDF", "Print / Save as PDF")}</button>'
                '</div>')
         usb_script = ""
 
+    lang = get_lang()
+    grade_t = tr(grade, _GRADE_EN.get(grade, grade))
+    title_t = tr("отчёт", "report")
     return f"""<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8">
+<html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NetAuditor — отчёт {now}</title>
+<title>NetAuditor — {title_t} {now}</title>
 <style>
   * {{ box-sizing: border-box; }}
   body {{ font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -187,20 +218,21 @@ def build_html(local: bool = False) -> str:
 </style></head><body>
 {bar}
 <header>
-  <div><h1>NetAuditor — отчёт о безопасности сети</h1>
-    <div class="sub">Сеть {_esc(netinfo.guess_subnet(ip))} · прибор {_esc(ip)}
+  <div><h1>NetAuditor — {tr("отчёт о безопасности сети", "network security report")}</h1>
+    <div class="sub">{tr("Сеть", "Network")} {_esc(netinfo.guess_subnet(ip))} · {tr("прибор", "device")} {_esc(ip)}
       · {now}</div></div>
   <div class="score"><div class="n">{score}</div>
-    <div class="g">{_esc(grade)}</div>
-    <div class="sub">из 100</div></div>
+    <div class="g">{_esc(grade_t)}</div>
+    <div class="sub">{tr("из 100", "out of 100")}</div></div>
 </header>
 <div class="chips">{chips}</div>
-<h2 style="border:none;padding:0;margin-top:18px">Находки</h2>
+<h2 style="border:none;padding:0;margin-top:18px">{tr("Находки", "Findings")}</h2>
 {findings_html}
-<h2>Устройства в сети</h2>
-<table><thead><tr><th>IP</th><th>MAC</th><th>Производитель</th>
-<th>Имя</th></tr></thead><tbody>{hosts_html}</tbody></table>
-<footer>Сформировано NetAuditor v{_esc(__version__)} · {now}.
-Отчёт отражает состояние на момент последнего сканирования каждого модуля.</footer>
+<h2>{tr("Устройства в сети", "Devices on the network")}</h2>
+<table><thead><tr><th>IP</th><th>MAC</th><th>{tr("Производитель", "Vendor")}</th>
+<th>{tr("Имя", "Name")}</th></tr></thead><tbody>{hosts_html}</tbody></table>
+<footer>{tr("Сформировано", "Generated by")} NetAuditor v{_esc(__version__)} · {now}.
+{tr("Отчёт отражает состояние на момент последнего сканирования каждого модуля.",
+    "The report reflects the state as of each module's last scan.")}</footer>
 {usb_script}
 </body></html>"""

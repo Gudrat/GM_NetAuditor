@@ -14,6 +14,8 @@
 import json
 import urllib.request
 
+from .i18n import tr
+
 _TIMEOUT = 15
 
 
@@ -43,7 +45,7 @@ def _format(title: str, findings: list[dict]) -> str:
         tail = f" · {ip}" if ip else ""
         lines.append(f"[{sev}] {f.get('title', '')}{tail}")
     if len(findings) > 15:                  # остальные находки сворачиваем в одну строку
-        lines.append(f"…и ещё {len(findings) - 15}")
+        lines.append(tr(f"…и ещё {len(findings) - 15}", f"…and {len(findings) - 15} more"))
     return "\n".join(lines)
 
 
@@ -56,14 +58,15 @@ def notify(settings: dict, title: str, findings: list[dict]) -> tuple[bool, str 
             token = (settings.get("notify_telegram_token") or "").strip()
             chat = (settings.get("notify_telegram_chat") or "").strip()
             if not token or not chat:       # канал Telegram не настроен до конца
-                return False, "Не заданы токен бота и chat_id Telegram"
+                return False, tr("Не заданы токен бота и chat_id Telegram",
+                                 "Telegram bot token and chat_id not set")
             return _telegram(token, chat, text), None
         if channel == "webhook":
             url = (settings.get("notify_webhook_url") or "").strip()
             if not url:                     # вебхук не настроен
-                return False, "Не задан URL вебхука"
+                return False, tr("Не задан URL вебхука", "Webhook URL not set")
             return _post(url, {"title": title, "text": text,
                                "findings": findings[:50]}), None
-        return False, "Канал уведомлений не выбран"
+        return False, tr("Канал уведомлений не выбран", "No notification channel selected")
     except Exception as e:  # noqa: BLE001 - любую сетевую ошибку показываем в интерфейсе
         return False, str(e)

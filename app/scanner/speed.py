@@ -155,16 +155,17 @@ def _speed_upload(seconds: float = 6.0) -> float | None:
 
 def _speed_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Скорость")
-    log.log("Тест скорости: пинг, загрузка, отдача (внешний сервер Cloudflare)",
+    log.log(tr("Тест скорости: пинг, загрузка, отдача (внешний сервер Cloudflare)",
+               "Speed test: ping, download, upload (external Cloudflare server)"),
             "speed")
-    _set(jid, step="Задержка до интернета…", progress=10)
+    _set(jid, step=tr("Задержка до интернета…", "Latency to the internet…"), progress=10)
     lat = _speed_latency()
-    _set(jid, step="Измеряю загрузку…", progress=35)
+    _set(jid, step=tr("Измеряю загрузку…", "Measuring download…"), progress=35)
     dl = _speed_download()
-    _set(jid, step="Измеряю отдачу…", progress=70)
+    _set(jid, step=tr("Измеряю отдачу…", "Measuring upload…"), progress=70)
     ul = _speed_upload()
-    _set(jid, step="Готово", progress=95)
-    log.log(f"Скорость: down={dl}, up={ul}, ping={lat.get('avg')}, "
+    _set(jid, step=tr("Готово", "Done"), progress=95)
+    log.log(tr("Скорость", "Speed") + f": down={dl}, up={ul}, ping={lat.get('avg')}, "
             f"loss={lat.get('loss')}", "speed")
 
     parts = []
@@ -175,7 +176,7 @@ def _speed_scan(jid: str, target: str | None = None) -> int:
     if lat.get("avg") is not None:
         parts.append(tr(f"пинг {lat['avg']:.0f} мс", f"ping {lat['avg']:.0f} ms"))
     summary = ", ".join(parts) if parts else tr("нет данных", "no data")
-    _set(jid, summary=f"Скорость: {summary}")
+    _set(jid, summary=tr(f"Скорость: {summary}", f"Speed: {summary}"))
 
     n = 0
     if not dl and not ul and lat.get("avg") is None:

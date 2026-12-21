@@ -15,8 +15,8 @@ from urllib.parse import urlparse
 
 import subprocess
 
-from . import (__version__, calib, db, dhcp, hw, log, netinfo, notify, report,
-               scanner, scheduler, wifi)
+from . import (__version__, calib, db, dhcp, hw, i18n, log, netinfo, notify,
+               report, scanner, scheduler, wifi)
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
@@ -165,7 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             w = float(data.get("screen", [0, 0])[0] or 0)
             h = float(data.get("screen", [0, 0])[1] or 0)
             if not points or w <= 0 or h <= 0:   # без точек или размеров калибровать нечем
-                self._send_json({"error": "нет точек калибровки"}, 400)
+                self._send_json({"error": i18n.tr("нет точек калибровки",
+                                                   "no calibration points")}, 400)
                 return
             try:
                 self._send_json(calib.apply(points, w, h))
@@ -213,10 +214,12 @@ class Handler(BaseHTTPRequestHandler):
             s = db.get_settings()
             sample = [{
                 "severity": "medium", "ip": netinfo.get_lan_ip(),
-                "title": "Тестовое уведомление NetAuditor",
-                "detail": "Если вы это видите — канал уведомлений настроен верно.",
+                "title": i18n.tr("Тестовое уведомление NetAuditor", "NetAuditor test notification"),
+                "detail": i18n.tr("Если вы это видите — канал уведомлений настроен верно.",
+                                  "If you see this, the notification channel is set up correctly."),
             }]
-            ok, err = notify.notify(s, "NetAuditor: проверка уведомлений", sample)
+            ok, err = notify.notify(s, i18n.tr("NetAuditor: проверка уведомлений",
+                                               "NetAuditor: notification test"), sample)
             self._send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
         if path == "/api/logs/clear":
@@ -294,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/speed":
             self._send_json(db.get_speed())
         elif path == "/api/report":
+            i18n.set_lang(db.get_settings().get("lang", "ru"))  # отчёт — на языке интерфейса
             self._send_html(report.build_html(self._client_is_local()))
         elif path == "/api/scans":
             self._send_json(db.list_scans())
@@ -376,7 +380,7 @@ def _save_report_to_usb():
     приборе — наружу в сеть ничего не уходит."""
     info = _usb_storage()
     if not info["present"]:
-        return {"ok": False, "error": "USB-флешка не обнаружена"}
+        return {"ok": False, "error": i18n.tr("USB-флешка не обнаружена", "USB drive not detected")}
     mount = info["mount"]
     mounted_by_us = False
     try:
@@ -388,7 +392,8 @@ def _save_report_to_usb():
                                capture_output=True, text=True, timeout=25)
             if r.returncode != 0:
                 return {"ok": False,
-                        "error": "не удалось смонтировать флешку: "
+                        "error": i18n.tr("не удалось смонтировать флешку: ",
+                                         "failed to mount the USB drive: ")
                                  + (r.stderr or r.stdout or "").strip()[:150]}
             mounted_by_us = True
         fname = "netauditor-report-" + time.strftime("%Y%m%d-%H%M%S") + ".html"
@@ -431,6 +436,7 @@ class _BoundedServer(ThreadingHTTPServer):
 
 def serve(host="0.0.0.0", port=8080):
     """Запустить планировщик и HTTP-сервер и обслуживать запросы до остановки."""
+    i18n.set_lang(db.get_settings().get("lang", "ru"))  # фоновые логи — на языке интерфейса
     scheduler.start()  # периодические сканы + уведомления (включаются в настройках)
     dhcp.start()       # пассивный перехват имён устройств из DHCP (UDP 67)
     httpd = _BoundedServer((host, port), Handler)

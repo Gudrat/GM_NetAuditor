@@ -80,15 +80,16 @@ def _is_private(ip: str) -> bool:
 
 def _mitm_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("MITM")
-    log.log("Проверка защиты от MITM: ARP/шлюз, DHCP, DNS", "mitm")
+    log.log(tr("Проверка защиты от MITM: ARP/шлюз, DHCP, DNS",
+               "MITM protection check: ARP/gateway, DHCP, DNS"), "mitm")
     n = 0
-    _set(jid, step="Проверка ARP и MAC шлюза…", progress=20)
+    _set(jid, step=tr("Проверка ARP и MAC шлюза…", "Checking ARP and gateway MAC…"), progress=20)
     n += _mitm_arp(jid)
     _check_cancel()
-    _set(jid, step="Поиск посторонних DHCP-серверов…", progress=55)
+    _set(jid, step=tr("Поиск посторонних DHCP-серверов…", "Looking for rogue DHCP servers…"), progress=55)
     n += _mitm_dhcp(jid)
     _check_cancel()
-    _set(jid, step="Проверка целостности DNS…", progress=85)
+    _set(jid, step=tr("Проверка целостности DNS…", "Checking DNS integrity…"), progress=85)
     n += _mitm_dns(jid)
     _set(jid, progress=97)
     return n
@@ -552,7 +553,8 @@ def _dot_available(server: str, timeout: float = 4.0) -> bool:
 
 def _dns_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("DNS")
-    log.log("Проверка DNS: доверие резолверам, DNSSEC, шифрование (DoT)", "dns")
+    log.log(tr("Проверка DNS: доверие резолверам, DNSSEC, шифрование (DoT)",
+               "DNS check: resolver trust, DNSSEC, encryption (DoT)"), "dns")
     gw = netinfo.guess_gateway()
     servers = _dns_servers()
     n = 0
@@ -564,10 +566,10 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
                "There is no nameserver in /etc/resolv.conf."),
             tr("Проверьте сетевые настройки прибора.",
                "Check the device's network settings."))
-        _set(jid, summary="DNS-серверы не определены")
+        _set(jid, summary=tr("DNS-серверы не определены", "DNS servers not determined"))
         return 1
 
-    _set(jid, step="Проверяю резолверы…", progress=30)
+    _set(jid, step=tr("Проверяю резолверы…", "Checking resolvers…"), progress=30)
     external = [s for s in servers
                 if not _is_private(s) and not s.startswith("127.")]
     for s in external:
@@ -598,7 +600,7 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
     primary = next((s for s in servers if not s.startswith("127.")), servers[0])
 
     _check_cancel()
-    _set(jid, step="Проверка DNSSEC…", progress=60)
+    _set(jid, step=tr("Проверка DNSSEC…", "Checking DNSSEC…"), progress=60)
     rcode, _an = _dns_query(primary, "dnssec-failed.org")
     if rcode == 0:
         db.add_finding(
@@ -627,7 +629,7 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
         n += 1
 
     _check_cancel()
-    _set(jid, step="Проверка шифрования DNS…", progress=85)
+    _set(jid, step=tr("Проверка шифрования DNS…", "Checking DNS encryption…"), progress=85)
     if _dot_available(primary):
         db.add_finding(
             primary, "info", "DNS",
@@ -658,7 +660,7 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
                "DNS encryption on the router or devices."))
     n += 1
 
-    _set(jid, summary=f"DNS: проверок {n}")
+    _set(jid, summary=tr(f"DNS: проверок {n}", f"DNS: {n} checks"))
     return n
 
 __all__ = ['_TRUSTED_DNS', '_dhcp_lease_server', '_dhcp_offer_server', '_dns_query', '_dns_scan', '_dns_servers', '_dot_available', '_ip_neigh', '_is_local_mac', '_is_private', '_mitm_arp', '_mitm_dhcp', '_mitm_dns', '_mitm_scan', '_resolve_a', '_run_ip']

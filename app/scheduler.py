@@ -11,6 +11,7 @@ import threading
 import time
 
 from . import db, notify, scanner
+from .i18n import tr
 
 _CHECK_SEC = 30       # как часто перепроверять, не пора ли запускать скан
 _WAIT_TICKS = 150     # ограничение ожидания запланированного скана ~15 мин (150*6с)
@@ -88,4 +89,5 @@ def _tick() -> None:
         return
     findings = db.findings_since(now, s.get("notify_min_sev") or "medium")
     if findings:                           # есть новые находки нужной важности — шлём уведомление
-        notify.notify(s, "NetAuditor: обнаружены события в сети", findings)
+        notify.notify(s, tr("NetAuditor: обнаружены события в сети",
+                            "NetAuditor: network events detected"), findings)

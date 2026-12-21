@@ -32,9 +32,9 @@ from ._core import IP, IW, NMCLI, TCPDUMP, _check_cancel, _set
 
 def _wifi_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Wi-Fi")
-    _set(jid, step="Поиск Wi-Fi сетей…", progress=20)
+    _set(jid, step=tr("Поиск Wi-Fi сетей…", "Searching for Wi-Fi networks…"), progress=20)
     nets = _nmcli_wifi() if NMCLI else _mock_wifi()
-    _set(jid, step="Анализ эфира…", progress=70)
+    _set(jid, step=tr("Анализ эфира…", "Analyzing the air…"), progress=70)
     return _wifi_findings(nets)
 
 
@@ -476,7 +476,8 @@ def _parse_wps_scan(dump: str) -> list[dict]:
 
 def _wps_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("WPS")
-    log.log("Проверка WPS: читаю WPS-признак из эфира (пассивно)", "wps")
+    log.log(tr("Проверка WPS: читаю WPS-признак из эфира (пассивно)",
+               "WPS check: reading the WPS flag from the air (passive)"), "wps")
     if not IW:
         db.add_finding(
             None, "info", "WPS",
@@ -489,7 +490,7 @@ def _wps_scan(jid: str, target: str | None = None) -> int:
                "Install the iw package (sudo apt install iw)."))
         return 1
     iface = _wifi_iface()
-    _set(jid, step="Обновляю список сетей…", progress=25)
+    _set(jid, step=tr("Обновляю список сетей…", "Refreshing network list…"), progress=25)
     if NMCLI:
         try:
             subprocess.run([NMCLI, "dev", "wifi", "rescan"],
@@ -498,10 +499,10 @@ def _wps_scan(jid: str, target: str | None = None) -> int:
         except (OSError, subprocess.SubprocessError):
             pass
     _check_cancel()
-    _set(jid, step="Читаю эфир…", progress=55)
+    _set(jid, step=tr("Читаю эфир…", "Reading the air…"), progress=55)
     bssid, ssid = _current_ap(iface)
     entries = _parse_wps_scan(_iw(["dev", iface, "scan", "dump"]))
-    _set(jid, step="Анализ WPS…", progress=85)
+    _set(jid, step=tr("Анализ WPS…", "Analyzing WPS…"), progress=85)
 
     def is_ours(e: dict) -> bool:
         return (bool(ssid) and e["ssid"] == ssid) or \
@@ -580,17 +581,18 @@ def _wps_scan(jid: str, target: str | None = None) -> int:
                "Just in case, make sure your devices aren't accessible from those networks."))
         n += 1
 
-    _set(jid, summary=("WPS: включён на вашей сети" if our_wps
-                       else "WPS: на вашей сети выключен"))
+    _set(jid, summary=(tr("WPS: включён на вашей сети", "WPS: enabled on your network") if our_wps
+                       else tr("WPS: на вашей сети выключен", "WPS: disabled on your network")))
     return n
 
 
 def _deauth_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Deauth")
-    log.log("Проверка защиты от deauth: смотрю PMF/WPA3 и слушаю эфир", "deauth")
-    _set(jid, step="Проверка защиты Wi-Fi (PMF/WPA3)…", progress=25)
+    log.log(tr("Проверка защиты от deauth: смотрю PMF/WPA3 и слушаю эфир",
+               "Deauth protection check: looking at PMF/WPA3 and listening to the air"), "deauth")
+    _set(jid, step=tr("Проверка защиты Wi-Fi (PMF/WPA3)…", "Checking Wi-Fi protection (PMF/WPA3)…"), progress=25)
     n = _pmf_check(jid)
-    _set(jid, step="Поиск монитор-адаптера…", progress=70)
+    _set(jid, step=tr("Поиск монитор-адаптера…", "Looking for a monitor adapter…"), progress=70)
     n += _deauth_listen(jid)
     _set(jid, progress=97)
     return n
@@ -631,9 +633,12 @@ def _pmf_check(jid: str) -> int:
                "makes such frames invalid.")
 
     protected = (km == "sae") or (pmf == 3) or rsn.get("mfp_required")
-    log.log(f"{ssid}: авторизация роутера={'SAE+PSK' if rsn.get('sae') else 'PSK'}, "
-            f"MFP={'required' if rsn.get('mfp_required') else ('capable' if rsn.get('mfp_capable') else 'нет')}, "
-            f"подключение прибора={km or '?'}, pmf={pmf}", "deauth")
+    mfp_lbl = ("required" if rsn.get("mfp_required")
+               else ("capable" if rsn.get("mfp_capable") else tr("нет", "no")))
+    log.log(tr(f"{ssid}: авторизация роутера={'SAE+PSK' if rsn.get('sae') else 'PSK'}, "
+               f"MFP={mfp_lbl}, подключение прибора={km or '?'}, pmf={pmf}",
+               f"{ssid}: router auth={'SAE+PSK' if rsn.get('sae') else 'PSK'}, "
+               f"MFP={mfp_lbl}, device connection={km or '?'}, pmf={pmf}"), "deauth")
 
     if protected:
         km_label = tr("WPA3 (SAE)", "WPA3 (SAE)") if km == "sae" \
@@ -726,7 +731,8 @@ def _deauth_listen(jid: str) -> int:
         if not TCPDUMP:
             why.append(tr("не установлен tcpdump для перехвата",
                           "tcpdump isn't installed for capture"))
-        log.log("Живой перехват deauth недоступен: " + "; ".join(why), "deauth")
+        log.log(tr("Живой перехват deauth недоступен: ", "Live deauth capture unavailable: ")
+                + "; ".join(why), "deauth")
         db.add_finding(
             None, "info", "Deauth",
             tr("Живой перехват deauth-атак недоступен", "Live deauth capture unavailable"),
@@ -742,7 +748,8 @@ def _deauth_listen(jid: str) -> int:
                "support to the device and install tcpdump."))
         return 1
     secs = 20
-    log.log(f"Слушаю эфир на {iface} {secs}с (только приём, deauth/disassoc)…",
+    log.log(tr(f"Слушаю эфир на {iface} {secs}с (только приём, deauth/disassoc)…",
+               f"Listening on {iface} for {secs}s (receive-only, deauth/disassoc)…"),
             "deauth")
     restore = False
     try:
@@ -764,7 +771,8 @@ def _deauth_listen(jid: str) -> int:
                           f"Capture on {iface} didn't start."),
                        tr("Проверьте адаптер и tcpdump.", "Check the adapter and tcpdump."))
         return 1
-    log.log(f"Эфир: deauth/disassoc кадров за {secs}с — {count}", "deauth")
+    log.log(tr(f"Эфир: deauth/disassoc кадров за {secs}с — {count}",
+               f"Air: deauth/disassoc frames in {secs}s — {count}"), "deauth")
     if count >= 10:
         db.add_finding(
             None, "high", "Deauth",

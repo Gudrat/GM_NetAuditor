@@ -58,11 +58,11 @@ def _vuln_scan(jid: str, target: str | None) -> int:
     # Убеждаемся, что есть что сканировать: обнаружение + скан портов, если БД пуста.
     hosts = db.list_hosts()
     if not hosts:
-        _set(jid, step="Обнаружение устройств…", progress=8)
+        _set(jid, step=tr("Обнаружение устройств…", "Discovering devices…"), progress=8)
         _discover(target or netinfo.guess_subnet(), jid)
         hosts = db.list_hosts()
     if not db.list_services():
-        _set(jid, step="Сканирование портов…", progress=25)
+        _set(jid, step=tr("Сканирование портов…", "Scanning ports…"), progress=25)
         _scan_ports(jid, None)
 
     # Базовые находки по правилам сервисов (это стирает старые находки); находки
@@ -97,7 +97,7 @@ def _vuln_nse(jid: str, target: str | None = None) -> int:
                         or (s.get("name") or "").lower() in _VULN_SVCS})
         if not ports:
             continue
-        _set(jid, step=f"Проверка уязвимостей: {ip}",
+        _set(jid, step=tr(f"Проверка уязвимостей: {ip}", f"Vulnerability check: {ip}"),
              progress=40 + int(55 * i / total))
         # NSE-скрипты бывают медленными; ограничиваем каждый хост, чтобы один застрявший не связал
         # весь скан уязвимостей на минуты (180с — NSE нужно больше, чем 90с,
@@ -356,7 +356,7 @@ def _router_check(jid: str, target: str | None = None) -> int:
         _set(jid, progress=90)
         return 0
 
-    _set(jid, step=f"Сканирование роутера {gw}…", progress=25)
+    _set(jid, step=tr(f"Сканирование роутера {gw}…", f"Scanning router {gw}…"), progress=25)
     db.upsert_host(gw)
     services = _nmap_ports_fast(gw) if NMAP else _mock_services(gw)
     for s in services:
@@ -378,17 +378,17 @@ def _router_check(jid: str, target: str | None = None) -> int:
 
     ports = sorted(seen)
     if NMAP and ports:
-        _set(jid, step="Проверки роутера…", progress=60)
+        _set(jid, step=tr("Проверки роутера…", "Router checks…"), progress=60)
         xml = _nmap(["-sV", "--version-intensity", "2", *_SCAN_LIMITS,
                      "--script", "http-default-accounts,ssl-enum-ciphers,http-methods",
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", gw])
         found += _parse_router_nse(gw, xml)
 
     _check_cancel()
-    _set(jid, step="Проверка SNMP…", progress=78)
+    _set(jid, step=tr("Проверка SNMP…", "Checking SNMP…"), progress=78)
     found += _snmp_check(gw)
     _check_cancel()
-    _set(jid, step="Аудит проброса портов (UPnP)…", progress=88)
+    _set(jid, step=tr("Аудит проброса портов (UPnP)…", "Port-forwarding audit (UPnP)…"), progress=88)
     found += _upnp_check(gw)
 
     if not found:

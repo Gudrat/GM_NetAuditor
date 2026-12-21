@@ -44,11 +44,11 @@ def _password_check(jid: str, target: str | None) -> int:
     """
     hosts = db.list_hosts()
     if not hosts:
-        _set(jid, step="Обнаружение устройств…", progress=8)
+        _set(jid, step=tr("Обнаружение устройств…", "Discovering devices…"), progress=8)
         _discover(target or netinfo.guess_subnet(), jid)
         hosts = db.list_hosts()
     if not db.list_services():
-        _set(jid, step="Сканирование портов…", progress=25)
+        _set(jid, step=tr("Сканирование портов…", "Scanning ports…"), progress=25)
         _scan_ports(jid, None)
 
     db.clear_findings("Пароль")  # только своя категория, остальные находки сохраняем
@@ -61,7 +61,7 @@ def _password_check(jid: str, target: str | None) -> int:
     #    никогда её не заслонять.
     pairs = db.get_settings().get("pw_custom") or []
     if pairs:
-        _set(jid, step="Проверка своих паролей…", progress=20)
+        _set(jid, step=tr("Проверка своих паролей…", "Checking your own passwords…"), progress=20)
         found += _custom_cred_check(jid, hosts, pairs)
 
     if not NMAP:
@@ -74,8 +74,10 @@ def _password_check(jid: str, target: str | None) -> int:
     #    запускается после быстрой проверки выше.
     targets = [target] if target else [h["ip"] for h in hosts]
     total = max(len(targets), 1)
-    log.log("Теперь медленная проверка nmap (заводские учётки по отпечатку "
-            "устройства) — её можно остановить, результат своей таблицы уже выше",
+    log.log(tr("Теперь медленная проверка nmap (заводские учётки по отпечатку "
+               "устройства) — её можно остановить, результат своей таблицы уже выше",
+               "Now the slow nmap check (factory credentials by device fingerprint) — "
+               "it can be stopped, your table's result is already above"),
             "пароли")
     for i, ip in enumerate(targets):
         if not ip:
@@ -85,17 +87,19 @@ def _password_check(jid: str, target: str | None) -> int:
                         if s["port"] in _HTTP_PORTS
                         or "http" in (s.get("name") or "")})
         if not ports:
-            log.log(f"{ip} — нет веб-портов, пропуск", "пароли")
+            log.log(tr(f"{ip} — нет веб-портов, пропуск", f"{ip} — no web ports, skipping"), "пароли")
             continue
-        _set(jid, step=f"nmap заводские учётки: {ip}",
+        _set(jid, step=tr(f"nmap заводские учётки: {ip}", f"nmap factory credentials: {ip}"),
              progress=40 + int(55 * i / total))
-        log.log(f"{ip} — nmap http-default-accounts, порты {','.join(str(p) for p in ports)}", "пароли")
+        log.log(tr(f"{ip} — nmap http-default-accounts, порты {','.join(str(p) for p in ports)}",
+                   f"{ip} — nmap http-default-accounts, ports {','.join(str(p) for p in ports)}"), "пароли")
         xml = _nmap(["-sV", "--version-intensity", "2", *_SCAN_LIMITS,
                      "--script", "http-default-accounts",
                      "-p", ",".join(str(p) for p in ports), "-oX", "-", ip])
         n = _parse_default_accounts(xml)
         if n:
-            log.log(f"{ip} — nmap нашёл заводских учёток: {n}", "пароли")
+            log.log(tr(f"{ip} — nmap нашёл заводских учёток: {n}",
+                       f"{ip} — nmap found factory credentials: {n}"), "пароли")
         found += n
     return found
 
@@ -126,7 +130,8 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
     pairs = [p for p in pairs if (p.get("user") or p.get("password"))][:50]
     if not pairs:
         return 0
-    log.log(f"Своя таблица паролей: {len(pairs)} пар(ы), проверяю веб-панели", "пароли")
+    log.log(tr(f"Своя таблица паролей: {len(pairs)} пар(ы), проверяю веб-панели",
+               f"Your password table: {len(pairs)} pair(s), checking web panels"), "пароли")
     found = basic_panels = form_panels = tplink_panels = 0
     for h in hosts:
         ip = h.get("ip")
@@ -148,28 +153,34 @@ def _custom_cred_check(jid: str, hosts: list[dict], pairs: list[dict]) -> int:
             kind, detail = _panel_scheme(ip, port, scheme)
             if kind == "basic":
                 basic_panels += 1
-                log.log(f"{ip}:{port} — HTTP Basic-auth, пробую {len(pairs)} пар(ы)", "пароли")
+                log.log(tr(f"{ip}:{port} — HTTP Basic-auth, пробую {len(pairs)} пар(ы)",
+                           f"{ip}:{port} — HTTP Basic-auth, trying {len(pairs)} pair(s)"), "пароли")
                 found += _basic_login_try(jid, ip, port, scheme, pairs)
             elif kind in ("form", "open"):
                 # 'form' — видны маркеры входа; 'open' — 200 без маркеров, но
                 # настоящая <form> может быть глубже в странице, поэтому смотрим.
-                lead = "форма входа" if kind == "form" else "ответ 200"
+                lead = (tr("форма входа", "login form") if kind == "form"
+                        else tr("ответ 200", "200 response"))
                 log.log(f"{ip}:{port} — {lead}" + (f" ({detail})" if detail else "")
-                        + " — ищу HTML-форму входа", "пароли")
+                        + tr(" — ищу HTML-форму входа", " — looking for an HTML login form"), "пароли")
                 n, had_form = _form_login_check(jid, ip, port, scheme, pairs)
                 if had_form:
                     form_panels += 1
                 found += n
             else:
                 reason = {
-                    "auth": f"авторизация {detail} (не Basic)",
-                    "none": f"нет ответа ({detail})",
+                    "auth": tr(f"авторизация {detail} (не Basic)", f"auth {detail} (not Basic)"),
+                    "none": tr(f"нет ответа ({detail})", f"no response ({detail})"),
                     "http": f"HTTP {detail}",
                 }.get(kind, kind)
-                log.log(f"{ip}:{port} — {reason} → пропуск (парой логин/пароль так не проверить)", "пароли")
+                log.log(f"{ip}:{port} — {reason}"
+                        + tr(" → пропуск (парой логин/пароль так не проверить)",
+                             " → skipped (can't test with a login/password pair this way)"), "пароли")
                 continue
-    log.log(f"Своя таблица: Basic-auth панелей {basic_panels}, форм входа {form_panels}, "
-            f"TP-Link {tplink_panels}, совпадений {found}", "пароли")
+    log.log(tr(f"Своя таблица: Basic-auth панелей {basic_panels}, форм входа {form_panels}, "
+               f"TP-Link {tplink_panels}, совпадений {found}",
+               f"Your table: {basic_panels} Basic-auth panels, {form_panels} login forms, "
+               f"{tplink_panels} TP-Link, {found} matches"), "пароли")
     return found
 
 
@@ -183,8 +194,8 @@ def _basic_login_try(jid: str, ip: str, port: int, scheme: str,
         if _basic_ok(ip, port, scheme, user, pw):
             name = (p.get("name") or "").strip()
             who = f"«{name}» " if name else ""
-            log.log(f"{ip}:{port} — ПОДОШЁЛ логин «{user}»"
-                    + (f" (строка {name})" if name else ""), "пароли")
+            log.log(tr(f"{ip}:{port} — ПОДОШЁЛ логин «{user}»", f"{ip}:{port} — login \"{user}\" WORKED")
+                    + (tr(f" (строка {name})", f" (row {name})") if name else ""), "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
                 tr(f"Подошёл ваш пароль на веб-панели — порт {port}",
@@ -194,7 +205,8 @@ def _basic_login_try(jid: str, ip: str, port: int, scheme: str,
                 tr("Смените логин и пароль на этом устройстве.",
                    "Change the login and password on this device."))
             return 1
-    log.log(f"{ip}:{port} — ни одна пара не подошла (Basic-auth)", "пароли")
+    log.log(tr(f"{ip}:{port} — ни одна пара не подошла (Basic-auth)",
+               f"{ip}:{port} — no pair worked (Basic-auth)"), "пароли")
     return 0
 
 
@@ -298,15 +310,15 @@ def _judge_login(resp: str, resp_url: str, login_url: str, status: int) -> tuple
     if any(m in low for m in _LOCK_MARKERS):
         return False, "lockout"
     if any(m in low for m in _FAIL_MARKERS):
-        return False, "сообщение об ошибке"
+        return False, tr("сообщение об ошибке", "error message")
     has_pw = 'type="password"' in low or "type='password'" in low
     away = (resp_url.rstrip("/").lower() != login_url.rstrip("/").lower()
             and "login" not in resp_url.lower() and "signin" not in resp_url.lower())
     if not has_pw and (away or status in (301, 302, 303)):
-        return True, "перенаправление после входа"
+        return True, tr("перенаправление после входа", "redirect after login")
     if not has_pw and status == 200 and resp.strip():
-        return True, "страница сменилась, поля пароля нет"
-    return False, "снова форма входа"
+        return True, tr("страница сменилась, поля пароля нет", "page changed, no password field")
+    return False, tr("снова форма входа", "login form again")
 
 
 def _form_attempt(base: str, ufield, pfield: str, user: str, pw: str) -> tuple[bool, str]:
@@ -363,18 +375,26 @@ def _form_login_check(jid: str, ip: str, port: int, scheme: str,
         page_url = r.geturl() or base
         html_text = r.read(80000).decode("utf-8", "ignore")
     except Exception as ex:  # noqa: BLE001
-        log.log(f"{ip}:{port} — не удалось открыть страницу входа "
-                f"({type(ex).__name__}) → пропуск", "пароли")
+        log.log(tr(f"{ip}:{port} — не удалось открыть страницу входа "
+                   f"({type(ex).__name__}) → пропуск",
+                   f"{ip}:{port} — couldn't open the login page "
+                   f"({type(ex).__name__}) → skipped"), "пароли")
         return 0, False
     form = _pick_login_form(html_text, page_url)
     if not form:
-        log.log(f"{ip}:{port} — обычной HTML-формы входа не найдено "
-                "(вероятно вход через JavaScript/AJAX) → автоматически проверить "
-                "нельзя, пропуск", "пароли")
+        log.log(tr(f"{ip}:{port} — обычной HTML-формы входа не найдено "
+                   "(вероятно вход через JavaScript/AJAX) → автоматически проверить "
+                   "нельзя, пропуск",
+                   f"{ip}:{port} — no plain HTML login form found "
+                   "(login is probably via JavaScript/AJAX) → can't check "
+                   "automatically, skipped"), "пароли")
         return 0, False
-    log.log(f"{ip}:{port} — форма входа: отправка на «{form['short']}», "
-            f"поле логина «{form['user'] or '—'}», поле пароля «{form['pass']}», "
-            f"пробую {len(pairs)} пар(ы)", "пароли")
+    log.log(tr(f"{ip}:{port} — форма входа: отправка на «{form['short']}», "
+               f"поле логина «{form['user'] or '—'}», поле пароля «{form['pass']}», "
+               f"пробую {len(pairs)} пар(ы)",
+               f"{ip}:{port} — login form: submit to \"{form['short']}\", "
+               f"login field \"{form['user'] or '—'}\", password field \"{form['pass']}\", "
+               f"trying {len(pairs)} pair(s)"), "пароли")
     for p in pairs:
         _check_cancel()
         user = (p.get("user") or "").strip()
@@ -383,8 +403,8 @@ def _form_login_check(jid: str, ip: str, port: int, scheme: str,
         if ok:
             name = (p.get("name") or "").strip()
             who = f"«{name}» " if name else ""
-            log.log(f"{ip}:{port} — ВОЗМОЖНО подошёл логин «{user}» через форму "
-                    f"({why})", "пароли")
+            log.log(tr(f"{ip}:{port} — ВОЗМОЖНО подошёл логин «{user}» через форму ({why})",
+                       f"{ip}:{port} — login \"{user}\" MAY have worked via form ({why})"), "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
                 tr(f"Подошёл ваш пароль на веб-панели (форма входа) — порт {port}",
@@ -397,10 +417,13 @@ def _form_login_check(jid: str, ip: str, port: int, scheme: str,
                    "Change the login and password on this device."))
             return 1, True
         if why == "lockout":
-            log.log(f"{ip}:{port} — похоже на блокировку по числу попыток, "
-                    "останавливаю проверку этой панели", "пароли")
+            log.log(tr(f"{ip}:{port} — похоже на блокировку по числу попыток, "
+                       "останавливаю проверку этой панели",
+                       f"{ip}:{port} — looks like attempt-count lockout, "
+                       "stopping checks on this panel"), "пароли")
             break
-        log.log(f"{ip}:{port} — логин «{user}» не подошёл ({why})", "пароли")
+        log.log(tr(f"{ip}:{port} — логин «{user}» не подошёл ({why})",
+                   f"{ip}:{port} — login \"{user}\" didn't work ({why})"), "пароли")
         time.sleep(0.8)  # бережно: не провоцируем блокировки на собственном оборудовании пользователя
     return 0, True
 
@@ -427,7 +450,7 @@ def _panel_scheme(ip: str, port: int, scheme: str) -> tuple[str, str]:
         if (redirected or "login" in final or "signin" in final
                 or any(m in body for m in markers)):
             tail = final.rsplit("/", 1)[-1] or final
-            return "form", tail[:40] or "редирект"
+            return "form", tail[:40] or tr("редирект", "redirect")
         return "open", ""
     except urllib.error.HTTPError as e:
         wa = e.headers.get("WWW-Authenticate", "") or ""
@@ -594,11 +617,15 @@ def _tplink_check(jid: str, ip: str, ports, pairs: list[dict]):
     if not hs:
         return None  # не эта прошивка
     if not OPENSSL:
-        log.log(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход), но нет "
-                "openssl для AES → проверить не могу, пропуск", "пароли")
+        log.log(tr(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход), но нет "
+                   "openssl для AES → проверить не могу, пропуск",
+                   f"{ip}:{used_port} — TP-Link router (encrypted login), but no "
+                   "openssl for AES → can't check, skipped"), "пароли")
         return 0
-    log.log(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход AX/Archer), "
-            f"пробую до {min(len(pairs), _TPLINK_MAX_TRIES)} пар(ы) осторожно", "пароли")
+    log.log(tr(f"{ip}:{used_port} — роутер TP-Link (шифрованный вход AX/Archer), "
+               f"пробую до {min(len(pairs), _TPLINK_MAX_TRIES)} пар(ы) осторожно",
+               f"{ip}:{used_port} — TP-Link router (encrypted AX/Archer login), "
+               f"trying up to {min(len(pairs), _TPLINK_MAX_TRIES)} pair(s) carefully"), "пароли")
     found = 0
     for i, p in enumerate(pairs[:_TPLINK_MAX_TRIES]):
         _check_cancel()
@@ -607,8 +634,9 @@ def _tplink_check(jid: str, ip: str, ports, pairs: list[dict]):
         ok, remaining, err = _tplink_attempt(base, hs, user, pw)
         if ok:
             name = (p.get("name") or "").strip()
-            log.log(f"{ip}:{used_port} — ПОДОШЁЛ логин «{user}» на роутере TP-Link"
-                    + (f" (строка {name})" if name else ""), "пароли")
+            log.log(tr(f"{ip}:{used_port} — ПОДОШЁЛ логин «{user}» на роутере TP-Link",
+                       f"{ip}:{used_port} — login \"{user}\" WORKED on the TP-Link router")
+                    + (tr(f" (строка {name})", f" (row {name})") if name else ""), "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
                 tr(f"Подошёл ваш пароль на роутере TP-Link — порт {used_port}",
@@ -621,14 +649,19 @@ def _tplink_check(jid: str, ip: str, ports, pairs: list[dict]):
                    "Change the router password to a long and unique one."))
             found = 1
             break
-        tail = f", осталось попыток ~{remaining}" if remaining is not None else ""
-        log.log(f"{ip}:{used_port} — логин «{user}» не подошёл "
-                f"({err or 'login failed'}{tail})", "пароли")
+        tail = (tr(f", осталось попыток ~{remaining}", f", attempts left ~{remaining}")
+                if remaining is not None else "")
+        log.log(tr(f"{ip}:{used_port} — логин «{user}» не подошёл ({err or 'login failed'}{tail})",
+                   f"{ip}:{used_port} — login \"{user}\" didn't work ({err or 'login failed'}{tail})"),
+                "пароли")
         # Останавливаемся задолго до того, как роутер заблокирует админский аккаунт.
         if remaining is not None and remaining <= _TPLINK_KEEP_FREE:
-            log.log(f"{ip}:{used_port} — осталось мало попыток до блокировки "
-                    f"(~{remaining}), останавливаю проверку роутера, чтобы не "
-                    "заблокировать вход", "пароли")
+            log.log(tr(f"{ip}:{used_port} — осталось мало попыток до блокировки "
+                       f"(~{remaining}), останавливаю проверку роутера, чтобы не "
+                       "заблокировать вход",
+                       f"{ip}:{used_port} — few attempts left before lockout "
+                       f"(~{remaining}), stopping router checks to avoid "
+                       "locking out the login"), "пароли")
             break
         # Заново запрашиваем ключи/seq для следующей попытки (seq одноразовый).
         if i + 1 < min(len(pairs), _TPLINK_MAX_TRIES):

@@ -47,9 +47,10 @@ def _scan_ports(jid: str, target: str | None, fast: bool = False) -> int:
                               s.get("name"), s.get("product"), s.get("version"))
         db.prune_services(ip, [s["port"] for s in services])  # убираем теперь закрытые порты
         ports_open = ", ".join(str(p) for p in sorted(s["port"] for s in services))
-        log.log(f"{ip}: открыты порты [{ports_open}]" if services
-                else f"{ip}: открытых портов нет", "порты")
-        _set(jid, step=f"Порты: {ip}", progress=45 + int(40 * (i + 1) / total))
+        log.log(tr(f"{ip}: открыты порты [{ports_open}]", f"{ip}: open ports [{ports_open}]")
+                if services
+                else tr(f"{ip}: открытых портов нет", f"{ip}: no open ports"), "порты")
+        _set(jid, step=tr(f"Порты: {ip}", f"Ports: {ip}"), progress=45 + int(40 * (i + 1) / total))
     return total
 
 
@@ -99,18 +100,22 @@ def _deep_ports_scan(jid: str, target: str | None = None) -> int:
         if not ip:
             continue
         _check_cancel()
-        _set(jid, step=f"Глубокий скан портов: {ip}", progress=int(90 * (i + 1) / total))
+        _set(jid, step=tr(f"Глубокий скан портов: {ip}", f"Deep port scan: {ip}"),
+             progress=int(90 * (i + 1) / total))
         services = _nmap_services_deep(ip) if NMAP else _mock_services(ip)
         for s in services:
             db.upsert_service(ip, s["port"], s.get("proto", "tcp"),
                               s.get("name"), s.get("product"), s.get("version"))
         db.prune_services(ip, [s["port"] for s in services])
         ports_open = ", ".join(str(p) for p in sorted(s["port"] for s in services))
-        log.log(f"{ip}: глубокий скан — порты [{ports_open}]" if services
-                else f"{ip}: глубокий скан — открытых портов нет", "порты")
+        log.log(tr(f"{ip}: глубокий скан — порты [{ports_open}]",
+                   f"{ip}: deep scan — ports [{ports_open}]") if services
+                else tr(f"{ip}: глубокий скан — открытых портов нет",
+                        f"{ip}: deep scan — no open ports"), "порты")
     _classify_hosts()
     _risk_review()  # заново оцениваем опасные сервисы по полному набору портов
-    _set(jid, progress=100, summary=f"Глубокий скан портов: хостов {total}")
+    _set(jid, progress=100, summary=tr(f"Глубокий скан портов: хостов {total}",
+                                        f"Deep port scan: {total} hosts"))
     return total
 
 
@@ -250,16 +255,18 @@ def _mqtt_adb_scan(jid: str, target: str | None = None) -> int:
                    "Port 5555 responds to ADB but requests key pairing."),
                 tr("Отключите ADB over TCP, если им не пользуетесь.",
                    "Turn off ADB over TCP if you don't use it."))
-    _set(jid, summary=f"MQTT/ADB: проверено {total}, найдено {found}")
-    log.log(f"MQTT/ADB: проверено {total}, найдено {found}", "iot")
+    _set(jid, summary=tr(f"MQTT/ADB: проверено {total}, найдено {found}",
+                         f"MQTT/ADB: {total} checked, {found} found"))
+    log.log(tr(f"MQTT/ADB: проверено {total}, найдено {found}",
+               f"MQTT/ADB: {total} checked, {found} found"), "iot")
     return found
 
 
 # ---- целевой UDP-скан (вручную) -------------------------------------------
 
 _UDP_PORTS = "53,67,68,161,1900"
-_UDP_NAMES = {53: "DNS", 67: "DHCP-сервер", 68: "DHCP-клиент",
-              161: "SNMP", 1900: "UPnP/SSDP"}
+_UDP_NAMES = {53: "DNS", 161: "SNMP", 1900: "UPnP/SSDP"}
+_UDP_NAMES_TR = {67: ("DHCP-сервер", "DHCP server"), 68: ("DHCP-клиент", "DHCP client")}
 
 
 def _udp_scan(jid: str, target: str | None = None) -> int:
@@ -268,7 +275,7 @@ def _udp_scan(jid: str, target: str | None = None) -> int:
     dropped by the parser, so no false alarms. Needs root (the service runs as root)."""
     db.clear_findings("UDP")
     if not NMAP:
-        _set(jid, summary="UDP-скан недоступен (нет nmap)")
+        _set(jid, summary=tr("UDP-скан недоступен (нет nmap)", "UDP scan unavailable (no nmap)"))
         return 0
     targets = _scan_targets(target)
     total = max(len(targets), 1)
@@ -277,7 +284,7 @@ def _udp_scan(jid: str, target: str | None = None) -> int:
         if not ip:
             continue
         _check_cancel()
-        _set(jid, step=f"UDP-порты: {ip}", progress=int(95 * (i + 1) / total))
+        _set(jid, step=tr(f"UDP-порты: {ip}", f"UDP ports: {ip}"), progress=int(95 * (i + 1) / total))
         xml = _nmap(["-sU", "-p", _UDP_PORTS, "-T4", "--max-retries", "1",
                      "--host-timeout", "120s", "-oX", "-", ip])
         for host in _parse_hosts(xml):
@@ -285,14 +292,18 @@ def _udp_scan(jid: str, target: str | None = None) -> int:
                 if s.get("proto") != "udp":
                     continue
                 found += 1
-                nm = _UDP_NAMES.get(s["port"], s.get("name") or "")
+                nm = (_UDP_NAMES.get(s["port"])
+                      or (tr(*_UDP_NAMES_TR[s["port"]]) if s["port"] in _UDP_NAMES_TR
+                          else (s.get("name") or "")))
                 db.add_finding(ip, "info", "UDP",
                     tr(f"Открыт UDP-порт {s['port']} ({nm})", f"Open UDP port {s['port']} ({nm})"),
                     tr("Порт отвечает на запросы по UDP.", "The port responds to UDP requests."),
                     tr("Убедитесь, что служба нужна и не доступна из интернета.",
                        "Make sure the service is needed and not reachable from the internet."))
-                log.log(f"{ip}: открыт UDP {s['port']} ({nm})", "порты")
-    _set(jid, summary=f"UDP-скан: проверено {total}, открыто {found}")
+                log.log(tr(f"{ip}: открыт UDP {s['port']} ({nm})",
+                           f"{ip}: open UDP {s['port']} ({nm})"), "порты")
+    _set(jid, summary=tr(f"UDP-скан: проверено {total}, открыто {found}",
+                         f"UDP scan: {total} checked, {found} open"))
     return found
 
 
@@ -466,7 +477,7 @@ def _printers_scan(jid: str, target: str | None = None) -> int:
             tr("Запустите «Сканировать сеть» или «Полное сканирование», затем "
                "повторите проверку.",
                "Run \"Scan network\" or \"Full scan\", then repeat the check."))
-        _set(jid, summary="Принтеров не найдено")
+        _set(jid, summary=tr("Принтеров не найдено", "No printers found"))
         return 1
 
     issues = 0
@@ -475,7 +486,7 @@ def _printers_scan(jid: str, target: str | None = None) -> int:
         h = hosts.get(ip, {})
         name = h.get("name") or h.get("hostname") or h.get("vendor") or ip
         ports = ports_by_ip.get(ip, set())
-        _set(jid, step=f"Принтеры: {ip}…",
+        _set(jid, step=tr(f"Принтеры: {ip}…", f"Printers: {ip}…"),
              progress=15 + int(75 * i / max(1, len(cands))))
         if 9100 in ports:
             db.add_finding(
@@ -535,14 +546,15 @@ def _printers_scan(jid: str, target: str | None = None) -> int:
                "a password were found."),
             tr("Хорошо. Держите печать и веб-панель под паролем.",
                "Good. Keep printing and the web panel password-protected."))
-    _set(jid, summary=(f"Принтеры: проблем {issues}" if issues
-                       else "Принтеры: проблем не найдено"))
+    _set(jid, summary=(tr(f"Принтеры: проблем {issues}", f"Printers: {issues} issues") if issues
+                       else tr("Принтеры: проблем не найдено", "Printers: no issues found")))
     return max(issues, 1)
 
 
 def _shares_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Папки")
-    log.log("Проверка сетевых папок: анонимный доступ к SMB (пассивно)", "shares")
+    log.log(tr("Проверка сетевых папок: анонимный доступ к SMB (пассивно)",
+               "Network shares check: anonymous SMB access (passive)"), "shares")
     if not NMAP:
         db.add_finding(
             None, "info", "Папки",
@@ -564,14 +576,15 @@ def _shares_scan(jid: str, target: str | None = None) -> int:
                "The network may not be scanned yet."),
             tr("Запустите «Сканировать сеть», затем повторите проверку папок.",
                "Run \"Scan network\", then repeat the shares check."))
-        _set(jid, summary="Сетевых папок с доступом не найдено")
+        _set(jid, summary=tr("Сетевых папок с доступом не найдено",
+                             "No accessible network shares found"))
         return 1
 
     n = 0
     total = 0
     for i, ip in enumerate(hosts):
         _check_cancel()
-        _set(jid, step=f"Проверка папок {ip}…",
+        _set(jid, step=tr(f"Проверка папок {ip}…", f"Checking shares {ip}…"),
              progress=15 + int(75 * i / max(1, len(hosts))))
         xml = _nmap(["-p", "445", *_SCAN_LIMITS, "--script", "smb-enum-shares",
                      "-oX", "-", ip])
@@ -619,8 +632,9 @@ def _shares_scan(jid: str, target: str | None = None) -> int:
                "Good. Keep sharing password-protected."))
         n += 1
 
-    _set(jid, summary=(f"Открытых папок без пароля: {total}" if total
-                       else "Открытых папок не найдено"))
+    _set(jid, summary=(tr(f"Открытых папок без пароля: {total}",
+                          f"Open shares without password: {total}") if total
+                       else tr("Открытых папок не найдено", "No open shares found")))
     return n
 
 
@@ -715,7 +729,8 @@ def _camera_targets() -> list[dict]:
 
 def _cameras_scan(jid: str, target: str | None = None) -> int:
     db.clear_findings("Камеры")
-    log.log("Проверка камер: доступ к RTSP/снимкам без пароля", "cameras")
+    log.log(tr("Проверка камер: доступ к RTSP/снимкам без пароля",
+               "Camera check: RTSP/snapshot access without a password"), "cameras")
     targets = ([{"ip": target, "ports": set(_RTSP_PORTS) | set(_SNAP_PORTS),
                  "cam": True}] if target else _camera_targets())
     if not targets:
@@ -728,7 +743,7 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
                "The network may not be scanned yet, or there are no cameras."),
             tr("Запустите «Сканировать сеть», затем повторите проверку.",
                "Run \"Scan network\", then repeat the check."))
-        _set(jid, summary="Камеры не найдены")
+        _set(jid, summary=tr("Камеры не найдены", "No cameras found"))
         return 1
 
     n = 0
@@ -736,7 +751,7 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
     for i, t in enumerate(targets):
         ip = t["ip"]
         _check_cancel()
-        _set(jid, step=f"Проверка камеры {ip}…",
+        _set(jid, step=tr(f"Проверка камеры {ip}…", f"Checking camera {ip}…"),
              progress=10 + int(80 * i / max(1, len(targets))))
         ports = t["ports"] or set()
         rtsp_ports = (ports & set(_RTSP_PORTS)) or ({554} if t["cam"] else set())
@@ -808,8 +823,8 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
                "Good. Keep authentication required on cameras."))
         n += 1
 
-    _set(jid, summary=(f"Открытых камер: {open_cnt}" if open_cnt
-                       else "Открытых камер не найдено"))
+    _set(jid, summary=(tr(f"Открытых камер: {open_cnt}", f"Open cameras: {open_cnt}") if open_cnt
+                       else tr("Открытых камер не найдено", "No open cameras found")))
     return n
 
 __all__ = ['_IOT_CONNECT', '_IOT_READ', '_PRINT_PORTS', '_RISK_PORTS', '_RISK_RULES', '_RTSP_PATHS', '_RTSP_PORTS', '_SCAN_LIMITS', '_SNAP_PATHS', '_SNAP_PORTS', '_UDP_NAMES', '_UDP_PORTS', '_camera_targets', '_cameras_scan', '_deep_ports_scan', '_http_snapshot_open', '_mock_services', '_mqtt_adb_scan', '_nmap_ports_fast', '_nmap_services', '_nmap_services_deep', '_parse_smb_shares', '_printers_scan', '_probe_adb', '_probe_mqtt', '_risk_review', '_rtsp_describe', '_rtsp_open_path', '_scan_ports', '_shares_scan', '_smb_hosts', '_udp_scan']
