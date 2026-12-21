@@ -8,6 +8,7 @@ import http.client
 import http.cookiejar
 import ipaddress
 import json
+import os
 import random
 import secrets
 import shutil
@@ -157,8 +158,11 @@ def _scan_targets(target: str | None = None) -> list[str]:
 def _nmap(args: list[str]) -> str:
     jid = getattr(_CUR, "jid", None)
     _check_cancel()
+    # nice(10): снижаем приоритет nmap, чтобы во время скана не отбирать CPU у
+    # кионска (cog) и у самого HTTP-сервера — иначе зависает отклик на касания.
     proc = subprocess.Popen([NMAP, *_nmap_tuning(), *args], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True)
+                            stderr=subprocess.DEVNULL, text=True,
+                            preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None)
     if jid:
         with _JLOCK:
             _PROCS[jid] = proc
