@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import NMAP, OPENSSL, _check_cancel, _nmap, _scan_targets, _set
 from .discovery import _discover
 from .passwords import _creds_from_output
@@ -149,14 +150,16 @@ def _parse_vuln(xml_text: str) -> int:
             if not fnd:
                 continue
             sev, title, detail, rec = fnd
-            where = f" — порт {portid}" if portid else ""
+            where = (tr(f" — порт {portid}", f" — port {portid}") if portid else "")
             # Роутеры/точки TP-Link держат SSH (22) только для приложения Tether и не
             # дают менять его SSH-алгоритмы, поэтому находка о слабом алгоритме там
             # информационная, а не исправимая проблема низкой важности.
             if portid == 22 and sid == "ssh2-enum-algos" and "tp-link" in vendors.get(ip, "").lower():
                 sev = "info"
-                detail += " Порт 22 на устройствах TP-Link зарезервирован для приложения Tether."
-                rec = "Действий не требуется: порт 22 обслуживает приложение TP-Link Tether, его настройки SSH изменить нельзя."
+                detail += tr(" Порт 22 на устройствах TP-Link зарезервирован для приложения Tether.",
+                             " Port 22 on TP-Link devices is reserved for the Tether app.")
+                rec = tr("Действий не требуется: порт 22 обслуживает приложение TP-Link Tether, его настройки SSH изменить нельзя.",
+                         "No action needed: port 22 serves the TP-Link Tether app and its SSH settings can't be changed.")
             db.add_finding(ip, sev, "Уязвимость", f"{title}{where}", detail, rec)
             added += 1
     return added
@@ -169,66 +172,93 @@ def _vuln_finding(sid: str, out: str) -> tuple[str, str, str, str] | None:
     # Любой скрипт *-vuln-*, подтверждающий уязвимость: общая находка высокой важности.
     if "vulnerable" in low and "not vulnerable" not in low:
         snippet = " ".join(out.split())[:200]
-        return ("high", f"Подтверждённая уязвимость ({sid})",
-                snippet, "Обновите прошивку/ПО устройства до актуальной версии.")
+        return ("high",
+                tr(f"Подтверждённая уязвимость ({sid})", f"Confirmed vulnerability ({sid})"),
+                snippet,
+                tr("Обновите прошивку/ПО устройства до актуальной версии.",
+                   "Update the device firmware/software to the current version."))
 
     if sid == "ssl-enum-ciphers":
         weak = [w for w in ("sslv3", "tlsv1.0", "tlsv1.1", "rc4", "export",
                             " md5", "des-cbc") if w in low]
         grade_weak = any(f"least strength: {g}" in low for g in ("c", "d", "e", "f"))
         if weak or grade_weak:
-            return ("medium", "Слабое шифрование TLS/SSL",
-                    "Поддерживаются устаревшие протоколы или слабые шифры: "
-                    + (", ".join(sorted(set(weak))) or "низкая оценка стойкости") + ".",
-                    "Отключите SSLv3/TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+.")
+            weak_list = ", ".join(sorted(set(weak)))
+            return ("medium",
+                    tr("Слабое шифрование TLS/SSL", "Weak TLS/SSL encryption"),
+                    tr("Поддерживаются устаревшие протоколы или слабые шифры: "
+                       + (weak_list or "низкая оценка стойкости") + ".",
+                       "Outdated protocols or weak ciphers are supported: "
+                       + (weak_list or "low strength grade") + "."),
+                    tr("Отключите SSLv3/TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+.",
+                       "Disable SSLv3/TLS 1.0/1.1 and weak ciphers, keep TLS 1.2+."))
         return None
 
     if sid == "ssh2-enum-algos":
         weak = [w for w in ("diffie-hellman-group1-sha1", "ssh-rsa", "arcfour",
                             "hmac-md5", "hmac-sha1", "-cbc") if w in low]
         if weak:
-            return ("low", "Устаревшие алгоритмы SSH",
-                    "Сервер SSH поддерживает слабые алгоритмы: "
-                    + ", ".join(sorted(set(weak))) + ".",
-                    "Отключите устаревшие алгоритмы в настройках SSH-сервера.")
+            weak_list = ", ".join(sorted(set(weak)))
+            return ("low",
+                    tr("Устаревшие алгоритмы SSH", "Outdated SSH algorithms"),
+                    tr("Сервер SSH поддерживает слабые алгоритмы: " + weak_list + ".",
+                       "The SSH server supports weak algorithms: " + weak_list + "."),
+                    tr("Отключите устаревшие алгоритмы в настройках SSH-сервера.",
+                       "Disable outdated algorithms in the SSH server settings."))
         return None
 
     if sid == "ftp-anon" and "anonymous ftp login allowed" in low:
-        return ("high", "Анонимный вход по FTP",
-                "FTP-сервер разрешает вход без пароля (anonymous).",
-                "Запретите анонимный доступ или отключите FTP.")
+        return ("high",
+                tr("Анонимный вход по FTP", "Anonymous FTP login"),
+                tr("FTP-сервер разрешает вход без пароля (anonymous).",
+                   "The FTP server allows login without a password (anonymous)."),
+                tr("Запретите анонимный доступ или отключите FTP.",
+                   "Disable anonymous access or turn off FTP."))
 
     if sid in ("smb-security-mode", "smb2-security-mode") and (
             "signing: disabled" in low or "not required" in low
             or "message signing enabled but not required" in low):
-        return ("medium", "SMB без обязательной подписи",
-                "Подпись SMB не требуется — возможны атаки «человек посередине».",
-                "Включите обязательную подпись SMB.")
+        return ("medium",
+                tr("SMB без обязательной подписи", "SMB without required signing"),
+                tr("Подпись SMB не требуется — возможны атаки «человек посередине».",
+                   "SMB signing isn't required — man-in-the-middle attacks are possible."),
+                tr("Включите обязательную подпись SMB.", "Require SMB signing."))
 
     if sid == "smb-protocols" and ("smbv1" in low or "nt lm 0.12" in low):
-        return ("high", "Включён устаревший SMBv1",
-                "Протокол SMBv1 небезопасен (EternalBlue и др.).",
-                "Отключите SMBv1, используйте SMBv2/3.")
+        return ("high",
+                tr("Включён устаревший SMBv1", "Legacy SMBv1 is enabled"),
+                tr("Протокол SMBv1 небезопасен (EternalBlue и др.).",
+                   "The SMBv1 protocol is insecure (EternalBlue and others)."),
+                tr("Отключите SMBv1, используйте SMBv2/3.", "Disable SMBv1, use SMBv2/3."))
 
     if sid == "rdp-enum-encryption" and ("ssl: false" in low
             or "security layer: rdp" in low or "native rdp" in low):
-        return ("medium", "Слабое шифрование RDP",
-                "RDP использует устаревший уровень безопасности без TLS.",
-                "Включите уровень безопасности TLS/NLA для RDP.")
+        return ("medium",
+                tr("Слабое шифрование RDP", "Weak RDP encryption"),
+                tr("RDP использует устаревший уровень безопасности без TLS.",
+                   "RDP uses an outdated security layer without TLS."),
+                tr("Включите уровень безопасности TLS/NLA для RDP.",
+                   "Enable the TLS/NLA security layer for RDP."))
 
     if sid == "http-methods":
         risky = [m for m in ("put", "delete", "trace", "connect") if m in low]
         if "potentially risky methods" in low or risky:
-            return ("low", "Опасные HTTP-методы",
-                    "Веб-сервер допускает методы: "
-                    + (", ".join(m.upper() for m in risky) or "см. детали") + ".",
-                    "Отключите неиспользуемые HTTP-методы на сервере.")
+            methods = ", ".join(m.upper() for m in risky)
+            return ("low",
+                    tr("Опасные HTTP-методы", "Risky HTTP methods"),
+                    tr("Веб-сервер допускает методы: " + (methods or "см. детали") + ".",
+                       "The web server allows methods: " + (methods or "see details") + "."),
+                    tr("Отключите неиспользуемые HTTP-методы на сервере.",
+                       "Disable unused HTTP methods on the server."))
         return None
 
     if sid == "vnc-info":
-        return ("medium", "Открыт VNC",
-                "Удалённый рабочий стол VNC доступен по сети.",
-                "Ограничьте доступ к VNC, задайте сложный пароль или отключите.")
+        return ("medium",
+                tr("Открыт VNC", "VNC open"),
+                tr("Удалённый рабочий стол VNC доступен по сети.",
+                   "VNC remote desktop is reachable over the network."),
+                tr("Ограничьте доступ к VNC, задайте сложный пароль или отключите.",
+                   "Restrict VNC access, set a strong password, or disable it."))
 
     return None
 
@@ -240,18 +270,29 @@ def _mock_vuln() -> None:
         return
     ips = [h["ip"] for h in hosts]
     samples = [
-        (0, "high", "Подтверждённая уязвимость (smb-vuln-ms17-010) — порт 445",
+        (0, "high",
+         tr("Подтверждённая уязвимость (smb-vuln-ms17-010) — порт 445",
+            "Confirmed vulnerability (smb-vuln-ms17-010) — port 445"),
          "State: VULNERABLE (MS17-010, EternalBlue).",
-         "Обновите Windows, отключите SMBv1."),
-        (1, "medium", "Слабое шифрование TLS/SSL — порт 443",
-         "Поддерживаются устаревшие протоколы: tlsv1.0, rc4.",
-         "Отключите TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+."),
-        (2, "high", "Анонимный вход по FTP — порт 21",
-         "FTP-сервер разрешает вход без пароля (anonymous).",
-         "Запретите анонимный доступ или отключите FTP."),
-        (3, "low", "Устаревшие алгоритмы SSH — порт 22",
-         "Сервер SSH поддерживает слабые алгоритмы: hmac-sha1, ssh-rsa.",
-         "Отключите устаревшие алгоритмы в настройках SSH-сервера."),
+         tr("Обновите Windows, отключите SMBv1.", "Update Windows, disable SMBv1.")),
+        (1, "medium",
+         tr("Слабое шифрование TLS/SSL — порт 443", "Weak TLS/SSL encryption — port 443"),
+         tr("Поддерживаются устаревшие протоколы: tlsv1.0, rc4.",
+            "Outdated protocols are supported: tlsv1.0, rc4."),
+         tr("Отключите TLS 1.0/1.1 и слабые шифры, оставьте TLS 1.2+.",
+            "Disable TLS 1.0/1.1 and weak ciphers, keep TLS 1.2+.")),
+        (2, "high",
+         tr("Анонимный вход по FTP — порт 21", "Anonymous FTP login — port 21"),
+         tr("FTP-сервер разрешает вход без пароля (anonymous).",
+            "The FTP server allows login without a password (anonymous)."),
+         tr("Запретите анонимный доступ или отключите FTP.",
+            "Disable anonymous access or turn off FTP.")),
+        (3, "low",
+         tr("Устаревшие алгоритмы SSH — порт 22", "Outdated SSH algorithms — port 22"),
+         tr("Сервер SSH поддерживает слабые алгоритмы: hmac-sha1, ssh-rsa.",
+            "The SSH server supports weak algorithms: hmac-sha1, ssh-rsa."),
+         tr("Отключите устаревшие алгоритмы в настройках SSH-сервера.",
+            "Disable outdated algorithms in the SSH server settings.")),
     ]
     for idx, sev, title, detail, rec in samples:
         db.add_finding(ips[idx % len(ips)], sev, "Уязвимость", title, detail, rec)
@@ -260,19 +301,30 @@ def _mock_vuln() -> None:
 # ---- гигиена роутера / шлюза ---------------------------------------------------
 
 # Открытые порты, важные именно на шлюзе.
+# Значения: (severity, (title_ru, title_en), (detail_ru, detail_en), (rec_ru, rec_en)).
 _ROUTER_PORT_RULES = {
-    23:   ("high", "Telnet на роутере",
-           "Управление роутером по Telnet идёт без шифрования.",
-           "Отключите Telnet на роутере."),
-    21:   ("medium", "FTP на роутере",
-           "На роутере открыт FTP.",
-           "Отключите FTP на роутере, если не используете."),
-    80:   ("low", "Веб-панель роутера по HTTP",
-           "Админка роутера доступна по незашифрованному HTTP.",
-           "Открывайте админку роутера только по HTTPS."),
-    1900: ("medium", "UPnP на роутере",
-           "UPnP позволяет устройствам самим открывать порты наружу.",
-           "Отключите UPnP на роутере, если он не нужен."),
+    23:   ("high",
+           ("Telnet на роутере", "Telnet on the router"),
+           ("Управление роутером по Telnet идёт без шифрования.",
+            "Router management over Telnet is unencrypted."),
+           ("Отключите Telnet на роутере.", "Disable Telnet on the router.")),
+    21:   ("medium",
+           ("FTP на роутере", "FTP on the router"),
+           ("На роутере открыт FTP.", "FTP is open on the router."),
+           ("Отключите FTP на роутере, если не используете.",
+            "Disable FTP on the router if you don't use it.")),
+    80:   ("low",
+           ("Веб-панель роутера по HTTP", "Router web panel over HTTP"),
+           ("Админка роутера доступна по незашифрованному HTTP.",
+            "The router admin panel is reachable over unencrypted HTTP."),
+           ("Открывайте админку роутера только по HTTPS.",
+            "Access the router admin panel over HTTPS only.")),
+    1900: ("medium",
+           ("UPnP на роутере", "UPnP on the router"),
+           ("UPnP позволяет устройствам самим открывать порты наружу.",
+            "UPnP lets devices open ports outward by themselves."),
+           ("Отключите UPnP на роутере, если он не нужен.",
+            "Disable UPnP on the router if not needed.")),
 }
 
 
@@ -295,9 +347,12 @@ def _router_check(jid: str, target: str | None = None) -> int:
     gw = target or netinfo.guess_gateway()
     db.clear_findings("Роутер")
     if not gw:
-        db.add_finding(None, "info", "Роутер", "Шлюз не определён",
-                       "Не удалось определить адрес роутера.",
-                       "Проверьте подключение прибора к сети.")
+        db.add_finding(None, "info", "Роутер",
+                       tr("Шлюз не определён", "Gateway not determined"),
+                       tr("Не удалось определить адрес роутера.",
+                          "Could not determine the router address."),
+                       tr("Проверьте подключение прибора к сети.",
+                          "Check the device's network connection."))
         _set(jid, progress=90)
         return 0
 
@@ -315,7 +370,10 @@ def _router_check(jid: str, target: str | None = None) -> int:
         if port in seen:
             if port == 80 and _http_redirects_to_https(gw):
                 continue  # порт 80 только перенаправляет на HTTPS — панель не на обычном HTTP
-            db.add_finding(gw, sev, "Роутер", f"{title} — порт {port}", detail, rec)
+            title, detail, rec = tr(*title), tr(*detail), tr(*rec)
+            db.add_finding(gw, sev, "Роутер",
+                           tr(f"{title} — порт {port}", f"{title} — port {port}"),
+                           detail, rec)
             found += 1
 
     ports = sorted(seen)
@@ -334,9 +392,13 @@ def _router_check(jid: str, target: str | None = None) -> int:
     found += _upnp_check(gw)
 
     if not found:
-        db.add_finding(gw, "info", "Роутер", "Явных проблем на роутере не найдено",
-                       f"Базовые проверки роутера {gw} пройдены.",
-                       "Регулярно обновляйте прошивку роутера.")
+        db.add_finding(gw, "info", "Роутер",
+                       tr("Явных проблем на роутере не найдено",
+                          "No obvious router problems found"),
+                       tr(f"Базовые проверки роутера {gw} пройдены.",
+                          f"Basic checks of router {gw} passed."),
+                       tr("Регулярно обновляйте прошивку роутера.",
+                          "Update the router firmware regularly."))
     _set(jid, progress=95)
     return found
 
@@ -361,16 +423,20 @@ def _parse_router_nse(gw: str, xml_text: str) -> int:
                     for name, pair in _creds_from_output(out):
                         dev = f"«{name}» " if name else ""
                         db.add_finding(
-                            gw, "high", "Роутер", "Заводской пароль на роутере",
-                            f"Веб-панель роутера {dev}принимает заводской вход ({pair}).",
-                            "Срочно смените логин и пароль роутера.")
+                            gw, "high", "Роутер",
+                            tr("Заводской пароль на роутере", "Default password on the router"),
+                            tr(f"Веб-панель роутера {dev}принимает заводской вход ({pair}).",
+                               f"The router web panel {dev}accepts the default login ({pair})."),
+                            tr("Срочно смените логин и пароль роутера.",
+                               "Change the router login and password immediately."))
                         added += 1
                 else:
                     f = _vuln_finding(sid, out)
                     if f:
                         sev, title, detail, rec = f
                         db.add_finding(gw, sev, "Роутер",
-                                       f"{title} — порт {portid}", detail, rec)
+                                       tr(f"{title} — порт {portid}", f"{title} — port {portid}"),
+                                       detail, rec)
                         added += 1
     return added
 
@@ -408,14 +474,21 @@ def _snmp_check(gw: str) -> int:
     weak = [c for c in ("public", "private") if _snmp_open(gw, c)]
     if not weak:
         return 0
-    rw = " (включая 'private' — возможна и запись настроек!)" if "private" in weak else ""
+    rw = tr(" (включая 'private' — возможна и запись настроек!)",
+            " (including 'private' — settings may be writable too!)") if "private" in weak else ""
     db.add_finding(
-        gw, "high", "Роутер", "Открыт SNMP со стандартным паролем",
-        f"Роутер {gw} отвечает по SNMP на заводские строки доступа: "
-        f"{', '.join(weak)}{rw}. Через SNMP можно вычитать (а иногда и менять) "
-        "настройки устройства по сети.",
-        "Отключите SNMP, если он не нужен; иначе смените community-строки на "
-        "сложные и ограничьте доступ к порту 161/UDP.")
+        gw, "high", "Роутер",
+        tr("Открыт SNMP со стандартным паролем", "SNMP open with a default password"),
+        tr(f"Роутер {gw} отвечает по SNMP на заводские строки доступа: "
+           f"{', '.join(weak)}{rw}. Через SNMP можно вычитать (а иногда и менять) "
+           "настройки устройства по сети.",
+           f"Router {gw} answers SNMP on default community strings: "
+           f"{', '.join(weak)}{rw}. SNMP can read (and sometimes change) the device "
+           "settings over the network."),
+        tr("Отключите SNMP, если он не нужен; иначе смените community-строки на "
+           "сложные и ограничьте доступ к порту 161/UDP.",
+           "Disable SNMP if not needed; otherwise change the community strings to "
+           "complex ones and restrict access to port 161/UDP."))
     return 1
 
 
@@ -455,26 +528,42 @@ def _tls_cert_findings(ip: str, port: int) -> int:
     if days is not None:
         if days < 0:
             db.add_finding(
-                ip, "medium", "Уязвимость", f"Просроченный TLS-сертификат — порт {port}",
-                f"Сертификат HTTPS на {ip}:{port} истёк ({not_after}). Браузеры "
-                "будут ругаться, а устаревший сертификат проще подделать.",
-                "Обновите/перевыпустите сертификат устройства.")
+                ip, "medium", "Уязвимость",
+                tr(f"Просроченный TLS-сертификат — порт {port}",
+                   f"Expired TLS certificate — port {port}"),
+                tr(f"Сертификат HTTPS на {ip}:{port} истёк ({not_after}). Браузеры "
+                   "будут ругаться, а устаревший сертификат проще подделать.",
+                   f"The HTTPS certificate on {ip}:{port} has expired ({not_after}). "
+                   "Browsers will complain, and an expired certificate is easier to forge."),
+                tr("Обновите/перевыпустите сертификат устройства.",
+                   "Renew/reissue the device certificate."))
             added += 1
         elif days < 30:
             db.add_finding(
-                ip, "low", "Уязвимость", f"TLS-сертификат скоро истечёт — порт {port}",
-                f"Сертификат HTTPS на {ip}:{port} истекает через {days} дн. "
-                f"({not_after}).",
-                "Перевыпустите сертификат заранее.")
+                ip, "low", "Уязвимость",
+                tr(f"TLS-сертификат скоро истечёт — порт {port}",
+                   f"TLS certificate expiring soon — port {port}"),
+                tr(f"Сертификат HTTPS на {ip}:{port} истекает через {days} дн. "
+                   f"({not_after}).",
+                   f"The HTTPS certificate on {ip}:{port} expires in {days} days "
+                   f"({not_after})."),
+                tr("Перевыпустите сертификат заранее.", "Reissue the certificate in advance."))
             added += 1
     if issuer and subject and issuer == subject:
         db.add_finding(
-            ip, "info", "Уязвимость", f"Самоподписанный TLS-сертификат — порт {port}",
-            f"HTTPS на {ip}:{port} использует самоподписанный сертификат "
-            "(издатель совпадает с владельцем). Для домашних роутеров/NAS это "
-            "обычное дело, но соединение невозможно проверить на подлинность.",
-            "По возможности установите доверенный сертификат; на своих "
-            "устройствах принимайте такой сертификат осознанно.")
+            ip, "info", "Уязвимость",
+            tr(f"Самоподписанный TLS-сертификат — порт {port}",
+               f"Self-signed TLS certificate — port {port}"),
+            tr(f"HTTPS на {ip}:{port} использует самоподписанный сертификат "
+               "(издатель совпадает с владельцем). Для домашних роутеров/NAS это "
+               "обычное дело, но соединение невозможно проверить на подлинность.",
+               f"HTTPS on {ip}:{port} uses a self-signed certificate (issuer equals "
+               "subject). For home routers/NAS this is common, but the connection's "
+               "authenticity can't be verified."),
+            tr("По возможности установите доверенный сертификат; на своих "
+               "устройствах принимайте такой сертификат осознанно.",
+               "Install a trusted certificate if possible; on your own devices accept "
+               "such a certificate knowingly."))
         added += 1
     return added
 
@@ -610,23 +699,36 @@ def _upnp_check(gw: str) -> int:
             maps.append(entry)
     if not maps:
         db.add_finding(
-            gw, "low", "Роутер", "UPnP включён (проброшенных портов нет)",
-            f"Роутер {gw} разрешает устройствам открывать порты наружу через "
-            "UPnP, но сейчас проброшенных портов нет. UPnP опасен тем, что любая "
-            "программа может молча открыть порт в интернет.",
-            "Отключите UPnP на роутере, если он не нужен.")
+            gw, "low", "Роутер",
+            tr("UPnP включён (проброшенных портов нет)",
+               "UPnP enabled (no forwarded ports)"),
+            tr(f"Роутер {gw} разрешает устройствам открывать порты наружу через "
+               "UPnP, но сейчас проброшенных портов нет. UPnP опасен тем, что любая "
+               "программа может молча открыть порт в интернет.",
+               f"Router {gw} lets devices open ports outward via UPnP, but there are "
+               "no forwarded ports right now. UPnP is dangerous because any program "
+               "can silently open a port to the internet."),
+            tr("Отключите UPnP на роутере, если он не нужен.",
+               "Disable UPnP on the router if not needed."))
         return 1
     lines = []
     for m in maps[:20]:
         lines.append(f"{m['proto']} :{m['ext']} → {m['client']}:{m['iport']}"
                      + (f" ({m['desc']})" if m['desc'] else ""))
     db.add_finding(
-        gw, "high", "Роутер", f"Порты открыты наружу через UPnP: {len(maps)}",
-        f"Роутер {gw} пробрасывает из интернета внутрь сети: " + "; ".join(lines)
-        + ". Каждый такой порт — вход в вашу сеть снаружи, часто открытый "
-        "устройством автоматически без вашего ведома.",
-        "Проверьте каждый проброс: ненужные удалите на роутере; если не "
-        "пользуетесь пробросом портов — отключите UPnP полностью.")
+        gw, "high", "Роутер",
+        tr(f"Порты открыты наружу через UPnP: {len(maps)}",
+           f"Ports opened outward via UPnP: {len(maps)}"),
+        tr(f"Роутер {gw} пробрасывает из интернета внутрь сети: " + "; ".join(lines)
+           + ". Каждый такой порт — вход в вашу сеть снаружи, часто открытый "
+           "устройством автоматически без вашего ведома.",
+           f"Router {gw} forwards from the internet into the network: " + "; ".join(lines)
+           + ". Each such port is a way into your network from outside, often opened "
+           "by a device automatically without your knowledge."),
+        tr("Проверьте каждый проброс: ненужные удалите на роутере; если не "
+           "пользуетесь пробросом портов — отключите UPnP полностью.",
+           "Review each forward: remove unneeded ones on the router; if you don't use "
+           "port forwarding, disable UPnP entirely."))
     return 1
 
 __all__ = ['_ROUTER_PORT_RULES', '_VULN_PORTS', '_VULN_SCRIPTS', '_VULN_SVCS', '_ber', '_between', '_cert_days_left', '_http_redirects_to_https', '_mock_vuln', '_parse_router_nse', '_parse_vuln', '_router_check', '_snmp_check', '_snmp_open', '_ssdp_igd', '_tls_cert_findings', '_upnp_check', '_upnp_get_mapping', '_upnp_wan_service', '_vuln_finding', '_vuln_nse', '_vuln_scan', '_xml_val']

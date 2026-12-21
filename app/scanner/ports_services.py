@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import NMAP, _check_cancel, _nmap, _parse_hosts, _scan_targets, _set
 from .discovery import _classify_hosts
 
@@ -214,27 +215,41 @@ def _mqtt_adb_scan(jid: str, target: str | None = None) -> int:
         mq = _probe_mqtt(ip, 1883, False) or _probe_mqtt(ip, 8883, True)
         if mq == "anon":
             found += 1
-            db.add_finding(ip, "high", "IoT", "MQTT-брокер без пароля",
-                "К брокеру MQTT можно подключиться без логина и пароля — любой в сети "
-                "способен читать данные и слать команды устройствам умного дома.",
-                "Включите аутентификацию и ACL на брокере; не пробрасывайте порт наружу.")
+            db.add_finding(ip, "high", "IoT",
+                tr("MQTT-брокер без пароля", "MQTT broker with no password"),
+                tr("К брокеру MQTT можно подключиться без логина и пароля — любой в сети "
+                   "способен читать данные и слать команды устройствам умного дома.",
+                   "The MQTT broker accepts connections with no login or password — "
+                   "anyone on the network can read data and send commands to smart-home devices."),
+                tr("Включите аутентификацию и ACL на брокере; не пробрасывайте порт наружу.",
+                   "Enable authentication and ACLs on the broker; don't forward the port outward."))
         elif mq == "auth":
             found += 1
-            db.add_finding(ip, "info", "IoT", "Открыт MQTT-брокер",
-                "Найден брокер MQTT; подключение требует логин/пароль — это нормально.",
-                "Убедитесь, что порт 1883/8883 не доступен из интернета.")
+            db.add_finding(ip, "info", "IoT",
+                tr("Открыт MQTT-брокер", "MQTT broker open"),
+                tr("Найден брокер MQTT; подключение требует логин/пароль — это нормально.",
+                   "An MQTT broker was found; connecting requires a login/password — this is fine."),
+                tr("Убедитесь, что порт 1883/8883 не доступен из интернета.",
+                   "Make sure port 1883/8883 isn't reachable from the internet."))
         adb = _probe_adb(ip)
         if adb == "open":
             found += 1
-            db.add_finding(ip, "high", "IoT", "Открыт ADB (отладка Android)",
-                "Порт 5555 принимает подключение по ADB без подтверждения — это полный "
-                "удалённый доступ к устройству (shell, установка приложений).",
-                "Отключите «Отладку по сети» / ADB over TCP на устройстве.")
+            db.add_finding(ip, "high", "IoT",
+                tr("Открыт ADB (отладка Android)", "ADB open (Android debugging)"),
+                tr("Порт 5555 принимает подключение по ADB без подтверждения — это полный "
+                   "удалённый доступ к устройству (shell, установка приложений).",
+                   "Port 5555 accepts ADB connections without confirmation — this is full "
+                   "remote access to the device (shell, installing apps)."),
+                tr("Отключите «Отладку по сети» / ADB over TCP на устройстве.",
+                   "Turn off \"Wireless debugging\" / ADB over TCP on the device."))
         elif adb == "auth":
             found += 1
-            db.add_finding(ip, "medium", "IoT", "Доступен ADB (требует сопряжения)",
-                "Порт 5555 отвечает по протоколу ADB, но запрашивает сопряжение ключом.",
-                "Отключите ADB over TCP, если им не пользуетесь.")
+            db.add_finding(ip, "medium", "IoT",
+                tr("Доступен ADB (требует сопряжения)", "ADB available (requires pairing)"),
+                tr("Порт 5555 отвечает по протоколу ADB, но запрашивает сопряжение ключом.",
+                   "Port 5555 responds to ADB but requests key pairing."),
+                tr("Отключите ADB over TCP, если им не пользуетесь.",
+                   "Turn off ADB over TCP if you don't use it."))
     _set(jid, summary=f"MQTT/ADB: проверено {total}, найдено {found}")
     log.log(f"MQTT/ADB: проверено {total}, найдено {found}", "iot")
     return found
@@ -272,9 +287,10 @@ def _udp_scan(jid: str, target: str | None = None) -> int:
                 found += 1
                 nm = _UDP_NAMES.get(s["port"], s.get("name") or "")
                 db.add_finding(ip, "info", "UDP",
-                    f"Открыт UDP-порт {s['port']} ({nm})",
-                    "Порт отвечает на запросы по UDP.",
-                    "Убедитесь, что служба нужна и не доступна из интернета.")
+                    tr(f"Открыт UDP-порт {s['port']} ({nm})", f"Open UDP port {s['port']} ({nm})"),
+                    tr("Порт отвечает на запросы по UDP.", "The port responds to UDP requests."),
+                    tr("Убедитесь, что служба нужна и не доступна из интернета.",
+                       "Make sure the service is needed and not reachable from the internet."))
                 log.log(f"{ip}: открыт UDP {s['port']} ({nm})", "порты")
     _set(jid, summary=f"UDP-скан: проверено {total}, открыто {found}")
     return found
@@ -282,34 +298,61 @@ def _udp_scan(jid: str, target: str | None = None) -> int:
 
 # ---- проверка рисков (правила по обнаруженным сервисам) ----------------------
 
+# Значения: (severity, (title_ru, title_en), (detail_ru, detail_en), (rec_ru, rec_en)).
+# Перевод делается при выводе через tr(), а не здесь: язык задаётся в начале скана.
 _RISK_RULES = {
-    "telnet": ("high", "Открыт Telnet",
-               "Telnet передаёт пароли в открытом виде.",
-               "Отключите Telnet, используйте SSH."),
-    "ftp": ("medium", "Открыт FTP",
-            "Классический FTP передаёт данные без шифрования.",
-            "Используйте SFTP/FTPS или отключите, если не нужен."),
-    "microsoft-ds": ("medium", "Открыт SMB",
-                     "Файловый доступ SMB доступен по сети. Для NAS/общих папок в "
-                     "локальной сети это ожидаемо; опасно, если порт виден из "
-                     "интернета или включён старый SMBv1.",
-                     "Не пробрасывайте порт 445 на роутере (доступ только из "
-                     "локальной сети) и используйте SMBv2/3. Если на устройстве уже "
-                     "выключен SMBv1 — дополнительно делать ничего не нужно."),
-    "netbios-ssn": ("low", "Открыт NetBIOS",
-                    "Устаревший протокол (SMB поверх NetBIOS и разрешение имён).",
-                    "Можно отключить: сетевые диски Windows работают через SMB "
-                    "(порт 445), NetBIOS (порт 139) им не нужен — доступ к папкам "
-                    "не потеряется. Отключайте, если нет старых устройств."),
-    "ms-wbt-server": ("high", "Открыт RDP",
-                      "Удалённый рабочий стол доступен по сети.",
-                      "Ограничьте доступ, включите NLA и сложный пароль."),
-    "upnp": ("medium", "Активен UPnP",
-             "UPnP может сам открывать порты наружу.",
-             "Отключите UPnP на роутере, если не требуется."),
-    "rtsp": ("low", "Открыт RTSP (камера)",
-             "Видеопоток камеры доступен по сети.",
-             "Смените пароль камеры, ограничьте доступ."),
+    "telnet": ("high",
+               ("Открыт Telnet", "Telnet open"),
+               ("Telnet передаёт пароли в открытом виде.",
+                "Telnet sends passwords in plain text."),
+               ("Отключите Telnet, используйте SSH.", "Disable Telnet, use SSH.")),
+    "ftp": ("medium",
+            ("Открыт FTP", "FTP open"),
+            ("Классический FTP передаёт данные без шифрования.",
+             "Classic FTP transfers data without encryption."),
+            ("Используйте SFTP/FTPS или отключите, если не нужен.",
+             "Use SFTP/FTPS or disable it if not needed.")),
+    "microsoft-ds": ("medium",
+                     ("Открыт SMB", "SMB open"),
+                     ("Файловый доступ SMB доступен по сети. Для NAS/общих папок в "
+                      "локальной сети это ожидаемо; опасно, если порт виден из "
+                      "интернета или включён старый SMBv1.",
+                      "SMB file sharing is reachable over the network. For a NAS/shares "
+                      "on the LAN this is expected; dangerous if the port is visible from "
+                      "the internet or old SMBv1 is enabled."),
+                     ("Не пробрасывайте порт 445 на роутере (доступ только из "
+                      "локальной сети) и используйте SMBv2/3. Если на устройстве уже "
+                      "выключен SMBv1 — дополнительно делать ничего не нужно.",
+                      "Don't forward port 445 on the router (LAN access only) and use "
+                      "SMBv2/3. If SMBv1 is already off on the device, nothing more is needed.")),
+    "netbios-ssn": ("low",
+                    ("Открыт NetBIOS", "NetBIOS open"),
+                    ("Устаревший протокол (SMB поверх NetBIOS и разрешение имён).",
+                     "Legacy protocol (SMB over NetBIOS and name resolution)."),
+                    ("Можно отключить: сетевые диски Windows работают через SMB "
+                     "(порт 445), NetBIOS (порт 139) им не нужен — доступ к папкам "
+                     "не потеряется. Отключайте, если нет старых устройств.",
+                     "Can be disabled: Windows network drives work over SMB (port 445); "
+                     "NetBIOS (port 139) isn't needed — share access won't be lost. "
+                     "Disable it unless you have old devices.")),
+    "ms-wbt-server": ("high",
+                      ("Открыт RDP", "RDP open"),
+                      ("Удалённый рабочий стол доступен по сети.",
+                       "Remote Desktop is reachable over the network."),
+                      ("Ограничьте доступ, включите NLA и сложный пароль.",
+                       "Restrict access, enable NLA and a strong password.")),
+    "upnp": ("medium",
+             ("Активен UPnP", "UPnP active"),
+             ("UPnP может сам открывать порты наружу.",
+              "UPnP can open ports outward by itself."),
+             ("Отключите UPnP на роутере, если не требуется.",
+              "Disable UPnP on the router if not needed.")),
+    "rtsp": ("low",
+             ("Открыт RTSP (камера)", "RTSP open (camera)"),
+             ("Видеопоток камеры доступен по сети.",
+              "The camera video stream is reachable over the network."),
+             ("Смените пароль камеры, ограничьте доступ.",
+              "Change the camera password, restrict access.")),
 }
 # Известные порты сопоставляются по НОМЕРУ, а не по имени сервиса nmap — имя
 # ненадёжный признак SMB против NetBIOS. На NAS nmap -sV сообщает сервис Samba
@@ -326,8 +369,10 @@ def _risk_review() -> None:
         key = _RISK_PORTS.get(s.get("port")) or (name if name in _RISK_RULES else None)
         if key and key in _RISK_RULES:
             sev, title, detail, rec = _RISK_RULES[key]
+            title, detail, rec = tr(*title), tr(*detail), tr(*rec)
             db.add_finding(s["ip"], sev, "Опасный сервис",
-                           f"{title} — порт {s['port']}", detail, rec)
+                           tr(f"{title} — порт {s['port']}", f"{title} — port {s['port']}"),
+                           detail, rec)
 
 
 # ---- открытые сетевые шары (анонимный SMB) -----------------------------------
@@ -412,11 +457,15 @@ def _printers_scan(jid: str, target: str | None = None) -> int:
         cands = [ip for ip in cands if ip == target]
     if not cands:
         db.add_finding(
-            None, "info", "Принтеры", "Принтеров не найдено",
-            "В сохранённом списке нет устройств с портами печати (9100/515/631). "
-            "Возможно, сеть ещё не просканирована.",
-            "Запустите «Сканировать сеть» или «Полное сканирование», затем "
-            "повторите проверку.")
+            None, "info", "Принтеры",
+            tr("Принтеров не найдено", "No printers found"),
+            tr("В сохранённом списке нет устройств с портами печати (9100/515/631). "
+               "Возможно, сеть ещё не просканирована.",
+               "The saved list has no devices with printing ports (9100/515/631). "
+               "The network may not be scanned yet."),
+            tr("Запустите «Сканировать сеть» или «Полное сканирование», затем "
+               "повторите проверку.",
+               "Run \"Scan network\" or \"Full scan\", then repeat the check."))
         _set(jid, summary="Принтеров не найдено")
         return 1
 
@@ -431,40 +480,61 @@ def _printers_scan(jid: str, target: str | None = None) -> int:
         if 9100 in ports:
             db.add_finding(
                 ip, "medium", "Принтеры",
-                "Открытая печать без пароля (RAW/JetDirect) — порт 9100",
-                f"{name}: принтер принимает задания на порт 9100 без пароля — "
-                "любой в сети может печатать, а на многих моделях читать или "
-                "менять сохранённые задания и настройки.",
-                "Ограничьте доступ к порту 9100 (брандмауэр/ACL) или включите "
-                "защищённую печать на принтере.")
+                tr("Открытая печать без пароля (RAW/JetDirect) — порт 9100",
+                   "Open printing with no password (RAW/JetDirect) — port 9100"),
+                tr(f"{name}: принтер принимает задания на порт 9100 без пароля — "
+                   "любой в сети может печатать, а на многих моделях читать или "
+                   "менять сохранённые задания и настройки.",
+                   f"{name}: the printer accepts jobs on port 9100 with no password — "
+                   "anyone on the network can print, and on many models read or change "
+                   "stored jobs and settings."),
+                tr("Ограничьте доступ к порту 9100 (брандмауэр/ACL) или включите "
+                   "защищённую печать на принтере.",
+                   "Restrict access to port 9100 (firewall/ACL) or enable secure "
+                   "printing on the printer."))
             issues += 1
         if 515 in ports:
             db.add_finding(
-                ip, "low", "Принтеры", "Устаревший протокол печати LPD — порт 515",
-                f"{name}: открыт старый протокол печати LPD (515), обычно без "
-                "аутентификации.",
-                "Отключите LPD, если не используется.")
+                ip, "low", "Принтеры",
+                tr("Устаревший протокол печати LPD — порт 515",
+                   "Legacy LPD printing protocol — port 515"),
+                tr(f"{name}: открыт старый протокол печати LPD (515), обычно без "
+                   "аутентификации.",
+                   f"{name}: the old LPD printing protocol (515) is open, usually "
+                   "without authentication."),
+                tr("Отключите LPD, если не используется.", "Disable LPD if not used."))
             issues += 1
         if 631 in ports:
             db.add_finding(
-                ip, "low", "Принтеры", "IPP открыт — порт 631",
-                f"{name}: доступна печать по IPP (631). Проверьте, что печать и "
-                "веб-администрирование CUPS/принтера закрыты паролем.",
-                "Включите аутентификацию IPP или ограничьте доступ к порту 631.")
+                ip, "low", "Принтеры",
+                tr("IPP открыт — порт 631", "IPP open — port 631"),
+                tr(f"{name}: доступна печать по IPP (631). Проверьте, что печать и "
+                   "веб-администрирование CUPS/принтера закрыты паролем.",
+                   f"{name}: IPP printing (631) is available. Make sure printing and "
+                   "the CUPS/printer web admin are password-protected."),
+                tr("Включите аутентификацию IPP или ограничьте доступ к порту 631.",
+                   "Enable IPP authentication or restrict access to port 631."))
             issues += 1
         if h.get("dtype") == "printer" and ({80, 443} & ports) and not (9100 in ports):
             db.add_finding(
-                ip, "low", "Принтеры", "Веб-панель принтера доступна",
-                f"{name}: открыта веб-панель управления принтером.",
-                "Убедитесь, что вход в панель защищён паролем.")
+                ip, "low", "Принтеры",
+                tr("Веб-панель принтера доступна", "Printer web panel reachable"),
+                tr(f"{name}: открыта веб-панель управления принтером.",
+                   f"{name}: the printer's management web panel is open."),
+                tr("Убедитесь, что вход в панель защищён паролем.",
+                   "Make sure the panel login is password-protected."))
             issues += 1
 
     if issues == 0:
         db.add_finding(
-            None, "info", "Принтеры", "Проблем с принтерами не найдено",
-            f"Проверено принтеров: {len(cands)}. Открытых служб печати без "
-            "пароля не обнаружено.",
-            "Хорошо. Держите печать и веб-панель под паролем.")
+            None, "info", "Принтеры",
+            tr("Проблем с принтерами не найдено", "No printer problems found"),
+            tr(f"Проверено принтеров: {len(cands)}. Открытых служб печати без "
+               "пароля не обнаружено.",
+               f"Printers checked: {len(cands)}. No open printing services without "
+               "a password were found."),
+            tr("Хорошо. Держите печать и веб-панель под паролем.",
+               "Good. Keep printing and the web panel password-protected."))
     _set(jid, summary=(f"Принтеры: проблем {issues}" if issues
                        else "Принтеры: проблем не найдено"))
     return max(issues, 1)
@@ -475,18 +545,25 @@ def _shares_scan(jid: str, target: str | None = None) -> int:
     log.log("Проверка сетевых папок: анонимный доступ к SMB (пассивно)", "shares")
     if not NMAP:
         db.add_finding(
-            None, "info", "Папки", "Проверка недоступна",
-            "На приборе не найден nmap, поэтому проверить доступ к сетевым "
-            "папкам нельзя.",
-            "Установите nmap (sudo apt install nmap).")
+            None, "info", "Папки",
+            tr("Проверка недоступна", "Check unavailable"),
+            tr("На приборе не найден nmap, поэтому проверить доступ к сетевым "
+               "папкам нельзя.",
+               "nmap wasn't found on the device, so network-share access can't be checked."),
+            tr("Установите nmap (sudo apt install nmap).",
+               "Install nmap (sudo apt install nmap)."))
         return 1
     hosts = [target] if target else _smb_hosts()
     if not hosts:
         db.add_finding(
-            None, "info", "Папки", "Устройств с общим доступом не найдено",
-            "В сохранённом списке нет устройств с открытым SMB (порт 445 или "
-            "139). Возможно, сеть ещё не просканирована.",
-            "Запустите «Сканировать сеть», затем повторите проверку папок.")
+            None, "info", "Папки",
+            tr("Устройств с общим доступом не найдено", "No devices with shares found"),
+            tr("В сохранённом списке нет устройств с открытым SMB (порт 445 или "
+               "139). Возможно, сеть ещё не просканирована.",
+               "The saved list has no devices with open SMB (port 445 or 139). "
+               "The network may not be scanned yet."),
+            tr("Запустите «Сканировать сеть», затем повторите проверку папок.",
+               "Run \"Scan network\", then repeat the shares check."))
         _set(jid, summary="Сетевых папок с доступом не найдено")
         return 1
 
@@ -502,27 +579,44 @@ def _shares_scan(jid: str, target: str | None = None) -> int:
             total += 1
             if access == "READ/WRITE":
                 db.add_finding(
-                    sip, "high", "Папки", f"Папка «{name}» открыта на запись всем",
-                    f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
-                    "чтение И запись — любой в вашей сети может скачать, изменить "
-                    "или удалить файлы в ней.",
-                    "Закройте анонимный доступ: включите вход по паролю для этой "
-                    "папки или уберите её из общего доступа.")
+                    sip, "high", "Папки",
+                    tr(f"Папка «{name}» открыта на запись всем",
+                       f"Folder \"{name}\" is open to everyone for writing"),
+                    tr(f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
+                       "чтение И запись — любой в вашей сети может скачать, изменить "
+                       "или удалить файлы в ней.",
+                       f"Network share \\\\{sip}\\{name} is accessible without a password "
+                       "for read AND write — anyone on your network can download, change "
+                       "or delete the files in it."),
+                    tr("Закройте анонимный доступ: включите вход по паролю для этой "
+                       "папки или уберите её из общего доступа.",
+                       "Close anonymous access: require a password login for this share "
+                       "or remove it from sharing."))
             else:
                 db.add_finding(
-                    sip, "medium", "Папки", f"Папка «{name}» открыта на чтение всем",
-                    f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
-                    "чтение — любой в вашей сети может скачать её содержимое.",
-                    "Включите вход по паролю для этой папки или ограничьте доступ "
-                    "конкретным пользователям.")
+                    sip, "medium", "Папки",
+                    tr(f"Папка «{name}» открыта на чтение всем",
+                       f"Folder \"{name}\" is open to everyone for reading"),
+                    tr(f"Сетевая папка \\\\{sip}\\{name} доступна без пароля на "
+                       "чтение — любой в вашей сети может скачать её содержимое.",
+                       f"Network share \\\\{sip}\\{name} is accessible without a password "
+                       "for reading — anyone on your network can download its contents."),
+                    tr("Включите вход по паролю для этой папки или ограничьте доступ "
+                       "конкретным пользователям.",
+                       "Require a password login for this share or restrict access to "
+                       "specific users."))
             n += 1
 
     if total == 0:
         db.add_finding(
-            None, "info", "Папки", "Открытых сетевых папок не найдено",
-            f"Проверено устройств с общим доступом: {len(hosts)}. Папок, "
-            "доступных без пароля, не обнаружено.",
-            "Хорошо. Держите общий доступ под паролем.")
+            None, "info", "Папки",
+            tr("Открытых сетевых папок не найдено", "No open network shares found"),
+            tr(f"Проверено устройств с общим доступом: {len(hosts)}. Папок, "
+               "доступных без пароля, не обнаружено.",
+               f"Devices with sharing checked: {len(hosts)}. No folders accessible "
+               "without a password were found."),
+            tr("Хорошо. Держите общий доступ под паролем.",
+               "Good. Keep sharing password-protected."))
         n += 1
 
     _set(jid, summary=(f"Открытых папок без пароля: {total}" if total
@@ -626,10 +720,14 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
                  "cam": True}] if target else _camera_targets())
     if not targets:
         db.add_finding(
-            None, "info", "Камеры", "Камеры в сети не найдены",
-            "Среди известных устройств нет камер и открытых RTSP-портов (554). "
-            "Возможно, сеть ещё не просканирована или камер нет.",
-            "Запустите «Сканировать сеть», затем повторите проверку.")
+            None, "info", "Камеры",
+            tr("Камеры в сети не найдены", "No cameras found on the network"),
+            tr("Среди известных устройств нет камер и открытых RTSP-портов (554). "
+               "Возможно, сеть ещё не просканирована или камер нет.",
+               "Among known devices there are no cameras and no open RTSP ports (554). "
+               "The network may not be scanned yet, or there are no cameras."),
+            tr("Запустите «Сканировать сеть», затем повторите проверку.",
+               "Run \"Scan network\", then repeat the check."))
         _set(jid, summary="Камеры не найдены")
         return 1
 
@@ -652,11 +750,17 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
                 open_cnt += 1
                 open_here = True
                 db.add_finding(
-                    ip, "high", "Камеры", "Видеопоток камеры открыт без пароля",
-                    f"RTSP-поток rtsp://{ip}:{port}{res} отдаётся без пароля — "
-                    "любой в вашей сети может смотреть камеру в реальном времени.",
-                    "Включите на камере обязательную авторизацию (логин и "
-                    "пароль) для RTSP и смените пароль по умолчанию.")
+                    ip, "high", "Камеры",
+                    tr("Видеопоток камеры открыт без пароля",
+                       "Camera video stream open without a password"),
+                    tr(f"RTSP-поток rtsp://{ip}:{port}{res} отдаётся без пароля — "
+                       "любой в вашей сети может смотреть камеру в реальном времени.",
+                       f"The RTSP stream rtsp://{ip}:{port}{res} is served without a "
+                       "password — anyone on your network can watch the camera live."),
+                    tr("Включите на камере обязательную авторизацию (логин и "
+                       "пароль) для RTSP и смените пароль по умолчанию.",
+                       "Require authentication (login and password) for RTSP on the "
+                       "camera and change the default password."))
                 n += 1
             elif res == "__auth__":
                 protected = True
@@ -667,28 +771,41 @@ def _cameras_scan(jid: str, target: str | None = None) -> int:
                 open_cnt += 1
                 open_here = True
                 db.add_finding(
-                    ip, "high", "Камеры", "Снимок с камеры доступен без пароля",
-                    f"Кадр с камеры по адресу http://{ip}:{port}{res} отдаётся "
-                    "без пароля — изображение с камеры видно любому в сети.",
-                    "Включите на камере обязательную авторизацию для веб-доступа "
-                    "и смените пароль по умолчанию.")
+                    ip, "high", "Камеры",
+                    tr("Снимок с камеры доступен без пароля",
+                       "Camera snapshot available without a password"),
+                    tr(f"Кадр с камеры по адресу http://{ip}:{port}{res} отдаётся "
+                       "без пароля — изображение с камеры видно любому в сети.",
+                       f"A camera frame at http://{ip}:{port}{res} is served without a "
+                       "password — the camera image is visible to anyone on the network."),
+                    tr("Включите на камере обязательную авторизацию для веб-доступа "
+                       "и смените пароль по умолчанию.",
+                       "Require authentication for web access on the camera and change "
+                       "the default password."))
                 n += 1
             elif res == "__auth__":
                 protected = True
 
         if not open_here and protected:
             db.add_finding(
-                ip, "info", "Камеры", "Камера защищена паролем",
-                f"Камера {ip} запрашивает пароль для доступа к видео — это верно.",
-                "Убедитесь, что пароль не заводской.")
+                ip, "info", "Камеры",
+                tr("Камера защищена паролем", "Camera is password-protected"),
+                tr(f"Камера {ip} запрашивает пароль для доступа к видео — это верно.",
+                   f"Camera {ip} asks for a password to access the video — this is correct."),
+                tr("Убедитесь, что пароль не заводской.",
+                   "Make sure the password isn't the factory default."))
             n += 1
 
     if open_cnt == 0 and n == 0:
         db.add_finding(
-            None, "info", "Камеры", "Открытых камер не найдено",
-            f"Проверено устройств: {len(targets)}. Потоков и снимков, доступных "
-            "без пароля, не обнаружено.",
-            "Хорошо. Держите на камерах обязательную авторизацию.")
+            None, "info", "Камеры",
+            tr("Открытых камер не найдено", "No open cameras found"),
+            tr(f"Проверено устройств: {len(targets)}. Потоков и снимков, доступных "
+               "без пароля, не обнаружено.",
+               f"Devices checked: {len(targets)}. No streams or snapshots accessible "
+               "without a password were found."),
+            tr("Хорошо. Держите на камерах обязательную авторизацию.",
+               "Good. Keep authentication required on cameras."))
         n += 1
 
     _set(jid, summary=(f"Открытых камер: {open_cnt}" if open_cnt

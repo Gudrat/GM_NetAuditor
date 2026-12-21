@@ -104,14 +104,20 @@ def _flag_unknown_devices() -> None:
     names = ", ".join(
         f"{h['ip']} ({h.get('name') or h.get('hostname') or h.get('vendor') or '?'})"
         for h in unknown[:20])
-    more = f" и ещё {len(unknown) - 20}" if len(unknown) > 20 else ""
+    more_ru = f" и ещё {len(unknown) - 20}" if len(unknown) > 20 else ""
+    more_en = f" and {len(unknown) - 20} more" if len(unknown) > 20 else ""
     db.add_finding(
         None, "medium", "Устройство",
-        f"Неизвестные устройства в сети: {len(unknown)}",
-        f"Не отмечены как свои: {names}{more}. "
-        "Чужое устройство в сети может перехватывать трафик или искать уязвимости.",
-        "Откройте «Устройства»: пометьте свои как доверенные, незнакомые — "
-        "отключите от сети или выясните, чьи они.")
+        tr(f"Неизвестные устройства в сети: {len(unknown)}",
+           f"Unknown devices on the network: {len(unknown)}"),
+        tr(f"Не отмечены как свои: {names}{more_ru}. "
+           "Чужое устройство в сети может перехватывать трафик или искать уязвимости.",
+           f"Not marked as yours: {names}{more_en}. "
+           "A foreign device on the network can intercept traffic or probe for vulnerabilities."),
+        tr("Откройте «Устройства»: пометьте свои как доверенные, незнакомые — "
+           "отключите от сети или выясните, чьи они.",
+           "Open \"Devices\": mark yours as trusted; disconnect unknown ones "
+           "or find out whose they are."))
 
 
 # ---- проверка SNMP «public» ---------------------------------------------------
@@ -232,15 +238,22 @@ def _snmp_scan(jid: str, target: str | None = None) -> int:
             continue
         found += 1
         name = h.get("name") or h.get("hostname") or h.get("vendor") or ip
-        model = "" if desc == "(отвечает на SNMP)" else f" Модель: {desc}."
+        model_ru = "" if desc == "(отвечает на SNMP)" else f" Модель: {desc}."
+        model_en = "" if desc == "(отвечает на SNMP)" else f" Model: {desc}."
         db.add_finding(
             ip, "medium", "SNMP",
-            "SNMP открыт с паролем «public» — порт 161/UDP",
-            f"{name}: устройство отвечает на SNMP с заводским сообществом "
-            f"«public».{model} Это раскрывает настройки устройства и карту сети "
-            "любому в локальной сети.",
-            "Смените SNMP-community или отключите SNMP v1/v2c; по возможности "
-            "перейдите на SNMPv3 с аутентификацией.")
+            tr("SNMP открыт с паролем «public» — порт 161/UDP",
+               "SNMP open with \"public\" community — port 161/UDP"),
+            tr(f"{name}: устройство отвечает на SNMP с заводским сообществом "
+               f"«public».{model_ru} Это раскрывает настройки устройства и карту сети "
+               "любому в локальной сети.",
+               f"{name}: the device answers SNMP with the default \"public\" "
+               f"community.{model_en} This exposes the device settings and network "
+               "map to anyone on the LAN."),
+            tr("Смените SNMP-community или отключите SNMP v1/v2c; по возможности "
+               "перейдите на SNMPv3 с аутентификацией.",
+               "Change the SNMP community or disable SNMP v1/v2c; move to SNMPv3 "
+               "with authentication if possible."))
     log.log(f"SNMP «public»: проверено {len(hosts)}, найдено {found}", "snmp")
     _set(jid, summary=(f"SNMP «public»: найдено {found}" if found
                        else "SNMP «public» не найден"))

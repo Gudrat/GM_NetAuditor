@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import _check_cancel, _set
 from .mitm import _is_private
 
@@ -108,30 +109,43 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
     pub = _stun_public_ip()
     if not pub:
         db.add_finding(
-            None, "info", "Экспозиция", "Публичный IP определить не удалось",
-            "Не удалось узнать публичный адрес через STUN (возможно, UDP наружу "
-            "ограничен). Без него проверить внешнюю доступность нельзя.",
-            "Повторите позже или проверьте доступ в интернет.")
+            None, "info", "Экспозиция",
+            tr("Публичный IP определить не удалось", "Could not determine the public IP"),
+            tr("Не удалось узнать публичный адрес через STUN (возможно, UDP наружу "
+               "ограничен). Без него проверить внешнюю доступность нельзя.",
+               "Could not learn the public address via STUN (outbound UDP may be "
+               "restricted). External reachability can't be checked without it."),
+            tr("Повторите позже или проверьте доступ в интернет.",
+               "Try again later or check internet access."))
         _set(jid, summary="Публичный IP не определён")
         return 1
 
     if _is_private(pub) or _is_cgnat(pub):
-        kind = ("частный адрес" if _is_private(pub)
-                else "адрес NAT провайдера (CGNAT)")
+        kind = tr("частный адрес", "private address") if _is_private(pub) \
+            else tr("адрес NAT провайдера (CGNAT)", "carrier NAT address (CGNAT)")
         db.add_finding(
-            pub, "info", "Экспозиция", "Прямой доступности из интернета нет",
-            f"Внешний адрес вашей сети — {pub} ({kind}). Устройства не видны из "
-            "интернета напрямую: входящие подключения невозможны без участия "
-            "провайдера.",
-            "Это хорошо для безопасности. Действий не требуется.")
+            pub, "info", "Экспозиция",
+            tr("Прямой доступности из интернета нет", "No direct reachability from the internet"),
+            tr(f"Внешний адрес вашей сети — {pub} ({kind}). Устройства не видны из "
+               "интернета напрямую: входящие подключения невозможны без участия "
+               "провайдера.",
+               f"Your network's external address is {pub} ({kind}). Devices aren't "
+               "visible from the internet directly: inbound connections are "
+               "impossible without the provider."),
+            tr("Это хорошо для безопасности. Действий не требуется.",
+               "This is good for security. No action needed."))
         _set(jid, summary="Прямой экспозиции нет (за NAT)")
         return 1
 
     db.add_finding(
-        pub, "info", "Экспозиция", "У сети публичный IP-адрес",
-        f"Роутер имеет маршрутизируемый публичный адрес {pub}. Любые "
-        "проброшенные порты и удалённый доступ будут видны из интернета.",
-        "Проверьте ниже, какие порты реально открыты наружу.")
+        pub, "info", "Экспозиция",
+        tr("У сети публичный IP-адрес", "The network has a public IP address"),
+        tr(f"Роутер имеет маршрутизируемый публичный адрес {pub}. Любые "
+           "проброшенные порты и удалённый доступ будут видны из интернета.",
+           f"The router has a routable public address {pub}. Any forwarded ports "
+           "and remote access will be visible from the internet."),
+        tr("Проверьте ниже, какие порты реально открыты наружу.",
+           "Check below which ports are actually open to the outside."))
     n = 1
 
     _set(jid, step="Проверяю доступность портов из интернета…", progress=55)
@@ -144,23 +158,34 @@ def _exposure_scan(jid: str, target: str | None = None) -> int:
             exposed.append(port)
             db.add_finding(
                 pub, sev, "Экспозиция",
-                f"Порт {port} ({label}) открыт из интернета",
-                f"Порт {port} на вашем публичном адресе {pub} отвечает снаружи — "
-                f"{label} доступен из интернета. Это прямая цель для ботов и "
-                "сканеров.",
-                f"Если доступ к этому сервису извне не нужен — отключите проброс "
-                f"порта {port} и удалённый доступ в настройках роутера.")
+                tr(f"Порт {port} ({label}) открыт из интернета",
+                   f"Port {port} ({label}) is open from the internet"),
+                tr(f"Порт {port} на вашем публичном адресе {pub} отвечает снаружи — "
+                   f"{label} доступен из интернета. Это прямая цель для ботов и "
+                   "сканеров.",
+                   f"Port {port} on your public address {pub} answers from outside — "
+                   f"{label} is reachable from the internet. This is a direct target "
+                   "for bots and scanners."),
+                tr(f"Если доступ к этому сервису извне не нужен — отключите проброс "
+                   f"порта {port} и удалённый доступ в настройках роутера.",
+                   f"If external access to this service isn't needed, disable port "
+                   f"forwarding for {port} and remote access in the router settings."))
             n += 1
 
     if not exposed:
         db.add_finding(
-            pub, "info", "Экспозиция", "Открытых портов из интернета не найдено",
-            f"На публичном адресе {pub} проверенные порты снаружи не отвечают. "
-            "Важно: некоторые роутеры не дают обращаться к своему внешнему "
-            "адресу изнутри сети (hairpin), поэтому это не стопроцентная "
-            "гарантия.",
-            "Для полной уверенности проверьте снаружи — например, с телефона по "
-            "мобильному интернету.")
+            pub, "info", "Экспозиция",
+            tr("Открытых портов из интернета не найдено", "No ports open from the internet"),
+            tr(f"На публичном адресе {pub} проверенные порты снаружи не отвечают. "
+               "Важно: некоторые роутеры не дают обращаться к своему внешнему "
+               "адресу изнутри сети (hairpin), поэтому это не стопроцентная "
+               "гарантия.",
+               f"On public address {pub} the checked ports don't answer from outside. "
+               "Note: some routers don't allow reaching their own external address "
+               "from inside the network (hairpin), so this isn't a 100% guarantee."),
+            tr("Для полной уверенности проверьте снаружи — например, с телефона по "
+               "мобильному интернету.",
+               "For full certainty check from outside — e.g. from a phone on mobile data."))
         n += 1
 
     _set(jid, summary=(f"Открыто портов наружу: {len(exposed)}" if exposed

@@ -32,6 +32,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from .. import i18n
 
 from ._core import *
 from .changes import *
@@ -78,6 +79,7 @@ def _run_job(jid: str) -> None:
     _CUR.jid = jid
     job = get_job(jid)
     try:
+        i18n.set_lang(db.get_settings().get("lang", "ru"))  # находки — на языке интерфейса
         jtype = job["type"]
         target = job["target"]
         log.log(f"Запуск анализа «{jtype}»" + (f" ({target})" if target else ""), "скан")

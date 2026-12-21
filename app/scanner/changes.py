@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import _set
 from .discovery import _classify_hosts, _discover_all
 from .ports_services import _scan_ports
@@ -46,10 +47,14 @@ def _changes_scan(jid: str, target: str | None = None) -> None:
     if not raw:
         db.set_state("baseline", json.dumps(current))
         db.add_finding(
-            None, "info", "Изменение", "Базовая линия сети сохранена",
-            f"Запомнено устройств: {len(current['hosts'])}. "
-            "Повторный запуск покажет, что изменилось.",
-            "Запускайте периодически, чтобы замечать чужие устройства и новые порты.")
+            None, "info", "Изменение",
+            tr("Базовая линия сети сохранена", "Network baseline saved"),
+            tr(f"Запомнено устройств: {len(current['hosts'])}. "
+               "Повторный запуск покажет, что изменилось.",
+               f"Devices recorded: {len(current['hosts'])}. "
+               "Run again to see what changed."),
+            tr("Запускайте периодически, чтобы замечать чужие устройства и новые порты.",
+               "Run periodically to catch unknown devices and new ports."))
         _set(jid, summary=f"База сохранена: {len(current['hosts'])} устройств")
         return
 
@@ -81,15 +86,20 @@ def _diff_findings(base: dict, cur: dict) -> int:
         info = cur["hosts"][ip]
         mac = f" MAC {info['mac']}." if info.get("mac") else ""
         db.add_finding(
-            ip, "medium", "Изменение", "Новое устройство в сети",
-            f"Устройство появилось в сети впервые.{mac}",
-            "Убедитесь, что это ваше устройство; чужое — заблокируйте на роутере.")
+            ip, "medium", "Изменение",
+            tr("Новое устройство в сети", "New device on the network"),
+            tr(f"Устройство появилось в сети впервые.{mac}",
+               f"Device appeared on the network for the first time.{mac}"),
+            tr("Убедитесь, что это ваше устройство; чужое — заблокируйте на роутере.",
+               "Make sure it's yours; if not, block it on the router."))
         added += 1
 
     for ip in sorted(base_hosts - cur_hosts):
         db.add_finding(
-            ip, "info", "Изменение", "Устройство пропало из сети",
-            "Больше не отвечает.", "Норма, если устройство выключено.")
+            ip, "info", "Изменение",
+            tr("Устройство пропало из сети", "Device disappeared from the network"),
+            tr("Больше не отвечает.", "No longer responding."),
+            tr("Норма, если устройство выключено.", "Normal if the device is powered off."))
         added += 1
 
     base_s, cur_s = base.get("services", {}), cur.get("services", {})
@@ -97,10 +107,14 @@ def _diff_findings(base: dict, cur: dict) -> int:
         new_ports = set(cur_s.get(ip, [])) - set(base_s.get(ip, []))
         for port in sorted(new_ports):
             db.add_finding(
-                ip, "medium", "Изменение", f"Новый открытый порт {port}",
-                f"Открылся порт {port}, которого раньше не было.",
-                "Проверьте, что сервис запущен вами; незнакомый порт может быть "
-                "признаком вредоноса.")
+                ip, "medium", "Изменение",
+                tr(f"Новый открытый порт {port}", f"New open port {port}"),
+                tr(f"Открылся порт {port}, которого раньше не было.",
+                   f"Port {port} opened that wasn't there before."),
+                tr("Проверьте, что сервис запущен вами; незнакомый порт может быть "
+                   "признаком вредоноса.",
+                   "Make sure you started this service; an unknown port can be "
+                   "a sign of malware."))
             added += 1
     return added
 

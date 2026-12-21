@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import NMAP, OPENSSL, _check_cancel, _nmap, _set
 from .discovery import _discover
 from .ports_services import _SCAN_LIMITS, _scan_ports
@@ -186,9 +187,12 @@ def _basic_login_try(jid: str, ip: str, port: int, scheme: str,
                     + (f" (строка {name})" if name else ""), "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
-                f"Подошёл ваш пароль на веб-панели — порт {port}",
-                f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
-                "Смените логин и пароль на этом устройстве.")
+                tr(f"Подошёл ваш пароль на веб-панели — порт {port}",
+                   f"Your password worked on a web panel — port {port}"),
+                tr(f"Веб-панель {who}приняла логин «{user}» из вашей таблицы паролей.",
+                   f"Web panel {who}accepted the login \"{user}\" from your password table."),
+                tr("Смените логин и пароль на этом устройстве.",
+                   "Change the login and password on this device."))
             return 1
     log.log(f"{ip}:{port} — ни одна пара не подошла (Basic-auth)", "пароли")
     return 0
@@ -383,10 +387,14 @@ def _form_login_check(jid: str, ip: str, port: int, scheme: str,
                     f"({why})", "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
-                f"Подошёл ваш пароль на веб-панели (форма входа) — порт {port}",
-                f"Веб-панель {who}приняла вход «{user}» из вашей таблицы паролей "
-                f"(форма входа: {why}). Проверьте вручную, войдя этим логином.",
-                "Смените логин и пароль на этом устройстве.")
+                tr(f"Подошёл ваш пароль на веб-панели (форма входа) — порт {port}",
+                   f"Your password worked on a web panel (login form) — port {port}"),
+                tr(f"Веб-панель {who}приняла вход «{user}» из вашей таблицы паролей "
+                   f"(форма входа: {why}). Проверьте вручную, войдя этим логином.",
+                   f"Web panel {who}accepted the login \"{user}\" from your password table "
+                   f"(login form: {why}). Verify manually by signing in with this login."),
+                tr("Смените логин и пароль на этом устройстве.",
+                   "Change the login and password on this device."))
             return 1, True
         if why == "lockout":
             log.log(f"{ip}:{port} — похоже на блокировку по числу попыток, "
@@ -603,10 +611,14 @@ def _tplink_check(jid: str, ip: str, ports, pairs: list[dict]):
                     + (f" (строка {name})" if name else ""), "пароли")
             db.add_finding(
                 ip, "high", "Пароль",
-                f"Подошёл ваш пароль на роутере TP-Link — порт {used_port}",
-                f"Веб-панель роутера приняла вход «{user}» из вашей таблицы "
-                "паролей (шифрованный вход TP-Link).",
-                "Смените пароль роутера на длинный и уникальный.")
+                tr(f"Подошёл ваш пароль на роутере TP-Link — порт {used_port}",
+                   f"Your password worked on the TP-Link router — port {used_port}"),
+                tr(f"Веб-панель роутера приняла вход «{user}» из вашей таблицы "
+                   "паролей (шифрованный вход TP-Link).",
+                   f"The router web panel accepted the login \"{user}\" from your "
+                   "password table (TP-Link encrypted login)."),
+                tr("Смените пароль роутера на длинный и уникальный.",
+                   "Change the router password to a long and unique one."))
             found = 1
             break
         tail = f", осталось попыток ~{remaining}" if remaining is not None else ""
@@ -652,9 +664,12 @@ def _parse_default_accounts(xml_text: str) -> int:
                     dev = f"«{name}» " if name else ""
                     db.add_finding(
                         ip, "high", "Пароль",
-                        f"Заводской пароль на веб-панели — порт {portid}",
-                        f"Веб-панель {dev}принимает заводской вход ({pair}).",
-                        "Срочно смените логин и пароль на этом устройстве.")
+                        tr(f"Заводской пароль на веб-панели — порт {portid}",
+                           f"Default password on a web panel — port {portid}"),
+                        tr(f"Веб-панель {dev}принимает заводской вход ({pair}).",
+                           f"Web panel {dev}accepts the default login ({pair})."),
+                        tr("Срочно смените логин и пароль на этом устройстве.",
+                           "Change the login and password on this device immediately."))
                     added += 1
     return added
 
@@ -686,9 +701,12 @@ def _mock_passwords() -> int:
         return 0
     db.add_finding(
         hosts[0]["ip"], "high", "Пароль",
-        "Заводской пароль на веб-панели — порт 80",
-        "Веб-панель «TP-Link Router» принимает заводской вход (admin:admin).",
-        "Срочно смените логин и пароль на этом устройстве.")
+        tr("Заводской пароль на веб-панели — порт 80",
+           "Default password on a web panel — port 80"),
+        tr("Веб-панель «TP-Link Router» принимает заводской вход (admin:admin).",
+           "The \"TP-Link Router\" web panel accepts the default login (admin:admin)."),
+        tr("Срочно смените логин и пароль на этом устройстве.",
+           "Change the login and password on this device immediately."))
     return 1
 
 __all__ = ['_FAIL_MARKERS', '_FormParser', '_HTTPS_PORTS', '_HTTP_PORTS', '_LOCK_MARKERS', '_PANEL_OPENER', '_TPLINK_KEEP_FREE', '_TPLINK_MAX_TRIES', '_aes128', '_basic_login_try', '_basic_ok', '_cookie_opener', '_creds_from_output', '_custom_cred_check', '_form_attempt', '_form_login_check', '_judge_login', '_mock_passwords', '_panel_scheme', '_parse_default_accounts', '_password_check', '_pick_login_form', '_rsa_block', '_rsa_sign', '_tplink_attempt', '_tplink_base', '_tplink_check', '_tplink_handshake', '_tplink_post']

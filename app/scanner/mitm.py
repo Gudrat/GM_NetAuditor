@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import IP, NMCLI, PING, _check_cancel, _set
 from .wifi import _mac_octets
 
@@ -96,9 +97,11 @@ def _mitm_scan(jid: str, target: str | None = None) -> int:
 def _mitm_arp(jid: str) -> int:
     gw = netinfo.guess_gateway()
     if not IP:
-        db.add_finding(None, "info", "MITM", "Проверка ARP недоступна",
-                       "На приборе нет утилиты «ip» для чтения ARP-таблицы.",
-                       "Установите пакет iproute2.")
+        db.add_finding(None, "info", "MITM",
+                       tr("Проверка ARP недоступна", "ARP check unavailable"),
+                       tr("На приборе нет утилиты «ip» для чтения ARP-таблицы.",
+                          "The device has no \"ip\" tool to read the ARP table."),
+                       tr("Установите пакет iproute2.", "Install the iproute2 package."))
         return 1
     neigh = _ip_neigh()
     gw_macs = sorted({m for ip, m, st in neigh if ip == gw})
@@ -116,41 +119,62 @@ def _mitm_arp(jid: str) -> int:
     base = db.get_state("gw_mac_baseline") or ""
     cur = gw_macs[0] if gw_macs else None
     if not cur:
-        db.add_finding(None, "info", "MITM", "MAC шлюза не определён",
-                       f"Не удалось прочитать MAC шлюза {gw} из ARP-таблицы.",
-                       "Убедитесь, что прибор в той же сети, что и шлюз.")
+        db.add_finding(None, "info", "MITM",
+                       tr("MAC шлюза не определён", "Gateway MAC not determined"),
+                       tr(f"Не удалось прочитать MAC шлюза {gw} из ARP-таблицы.",
+                          f"Could not read the gateway MAC {gw} from the ARP table."),
+                       tr("Убедитесь, что прибор в той же сети, что и шлюз.",
+                          "Make sure the device is on the same network as the gateway."))
         added += 1
     elif len(gw_macs) > 1:
         db.add_finding(
-            None, "high", "MITM", "У шлюза несколько MAC-адресов",
-            f"Шлюз {gw} отвечает с разных MAC: {', '.join(gw_macs)}. Это сильный "
-            "признак ARP-спуфинга — кто-то выдаёт себя за ваш роутер, чтобы "
-            "перехватывать трафик.",
-            "Отключите подозрительные устройства; на роутере/ПК включите "
-            "статические ARP-записи для шлюза; смените пароль Wi-Fi.")
+            None, "high", "MITM",
+            tr("У шлюза несколько MAC-адресов", "The gateway has several MAC addresses"),
+            tr(f"Шлюз {gw} отвечает с разных MAC: {', '.join(gw_macs)}. Это сильный "
+               "признак ARP-спуфинга — кто-то выдаёт себя за ваш роутер, чтобы "
+               "перехватывать трафик.",
+               f"Gateway {gw} answers from different MACs: {', '.join(gw_macs)}. This is a "
+               "strong sign of ARP spoofing — someone is impersonating your router to "
+               "intercept traffic."),
+            tr("Отключите подозрительные устройства; на роутере/ПК включите "
+               "статические ARP-записи для шлюза; смените пароль Wi-Fi.",
+               "Disconnect suspicious devices; set static ARP entries for the gateway "
+               "on the router/PC; change the Wi-Fi password."))
         added += 1
     elif not base:
         db.set_state("gw_mac_baseline", cur)
         db.add_finding(
-            None, "info", "MITM", "Эталон MAC шлюза сохранён",
-            f"Запомнил MAC шлюза {gw}: {cur}. При следующих проверках прибор "
-            "сравнит текущий MAC с этим эталоном и предупредит о подмене.",
-            "Действий не требуется.")
+            None, "info", "MITM",
+            tr("Эталон MAC шлюза сохранён", "Gateway MAC baseline saved"),
+            tr(f"Запомнил MAC шлюза {gw}: {cur}. При следующих проверках прибор "
+               "сравнит текущий MAC с этим эталоном и предупредит о подмене.",
+               f"Recorded the gateway MAC {gw}: {cur}. On future checks the device "
+               "will compare the current MAC with this baseline and warn about spoofing."),
+            tr("Действий не требуется.", "No action needed."))
         added += 1
     elif cur != base:
         db.add_finding(
-            None, "high", "MITM", "MAC шлюза изменился — возможен ARP-спуфинг",
-            f"MAC шлюза {gw} сейчас {cur}, а в эталоне был {base}. Смена MAC "
-            "шлюза — типичный признак атаки «человек посередине».",
-            "Если вы меняли роутер — нажмите «Очистить историю» в этом модуле и "
-            "запустите проверку снова (эталон перезапишется). Иначе найдите "
-            "постороннее устройство и отключите его.")
+            None, "high", "MITM",
+            tr("MAC шлюза изменился — возможен ARP-спуфинг",
+               "Gateway MAC changed — possible ARP spoofing"),
+            tr(f"MAC шлюза {gw} сейчас {cur}, а в эталоне был {base}. Смена MAC "
+               "шлюза — типичный признак атаки «человек посередине».",
+               f"The gateway MAC {gw} is now {cur}, baseline was {base}. A changed "
+               "gateway MAC is a typical sign of a man-in-the-middle attack."),
+            tr("Если вы меняли роутер — нажмите «Очистить историю» в этом модуле и "
+               "запустите проверку снова (эталон перезапишется). Иначе найдите "
+               "постороннее устройство и отключите его.",
+               "If you changed the router, tap \"Clear history\" in this module and "
+               "run the check again (the baseline is rewritten). Otherwise find the "
+               "foreign device and disconnect it."))
         added += 1
     else:
         db.add_finding(
-            None, "info", "MITM", "MAC шлюза не менялся",
-            f"MAC шлюза {gw} ({cur}) совпадает с эталоном — подмены не видно.",
-            "Действий не требуется.")
+            None, "info", "MITM",
+            tr("MAC шлюза не менялся", "Gateway MAC unchanged"),
+            tr(f"MAC шлюза {gw} ({cur}) совпадает с эталоном — подмены не видно.",
+               f"The gateway MAC {gw} ({cur}) matches the baseline — no spoofing visible."),
+            tr("Действий не требуется.", "No action needed."))
         added += 1
 
     # 2) один MAC отвечает за несколько IP — признак ARP-отравления.
@@ -173,13 +197,21 @@ def _mitm_arp(jid: str) -> int:
             continue  # рандомизированный MAC клиента / только устаревшие аренды → безвредно
         sev = "high" if gw_in else "medium"
         db.add_finding(
-            None, sev, "MITM", "Один MAC выдаёт себя за несколько адресов",
-            f"MAC {m} отвечает сразу за адреса: {', '.join(sorted(ips))}"
-            + (" (включая шлюз)" if gw_in else "")
-            + ". Так ведёт себя ARP-спуфер, перенаправляющий чужой трафик "
-            "через себя.",
-            "Найдите устройство с этим MAC и отключите его; включите защиту "
-            "от ARP-спуфинга на роутере, если она есть.")
+            None, sev, "MITM",
+            tr("Один MAC выдаёт себя за несколько адресов",
+               "One MAC impersonates several addresses"),
+            tr(f"MAC {m} отвечает сразу за адреса: {', '.join(sorted(ips))}"
+               + (" (включая шлюз)" if gw_in else "")
+               + ". Так ведёт себя ARP-спуфер, перенаправляющий чужой трафик "
+               "через себя.",
+               f"MAC {m} answers for several addresses at once: {', '.join(sorted(ips))}"
+               + (" (including the gateway)" if gw_in else "")
+               + ". This is how an ARP spoofer behaves, routing others' traffic "
+               "through itself."),
+            tr("Найдите устройство с этим MAC и отключите его; включите защиту "
+               "от ARP-спуфинга на роутере, если она есть.",
+               "Find the device with this MAC and disconnect it; enable ARP-spoofing "
+               "protection on the router if available."))
         added += 1
     return added
 
@@ -232,16 +264,23 @@ def _mitm_dhcp(jid: str) -> int:
             if sid:
                 servers[sid] = servers.get(sid, 0) + 1
     except PermissionError:
-        db.add_finding(None, "info", "MITM", "Проверка DHCP недоступна",
-                       "Нет прав для проверки DHCP (нужен запуск от root).",
-                       "Служба должна работать от root — проверьте установку.")
+        db.add_finding(None, "info", "MITM",
+                       tr("Проверка DHCP недоступна", "DHCP check unavailable"),
+                       tr("Нет прав для проверки DHCP (нужен запуск от root).",
+                          "No permission to check DHCP (requires running as root)."),
+                       tr("Служба должна работать от root — проверьте установку.",
+                          "The service must run as root — check the installation."))
         return 1
     except OSError:
         db.add_finding(
-            None, "info", "MITM", "Проверку DHCP выполнить не удалось",
-            "Порт 68 занят системным DHCP-клиентом или недоступен, поэтому "
-            "опросить сеть на лишние DHCP-серверы сейчас нельзя.",
-            "Повторите проверку позже; если прибор с постоянным IP — это ожидаемо.")
+            None, "info", "MITM",
+            tr("Проверку DHCP выполнить не удалось", "Could not run the DHCP check"),
+            tr("Порт 68 занят системным DHCP-клиентом или недоступен, поэтому "
+               "опросить сеть на лишние DHCP-серверы сейчас нельзя.",
+               "Port 68 is busy with the system DHCP client or unavailable, so the "
+               "network can't be probed for rogue DHCP servers right now."),
+            tr("Повторите проверку позже; если прибор с постоянным IP — это ожидаемо.",
+               "Try again later; expected if the device has a static IP."))
         return 1
     finally:
         if s:
@@ -257,28 +296,43 @@ def _mitm_dhcp(jid: str) -> int:
 
     if not all_servers:
         db.add_finding(
-            None, "info", "MITM", "DHCP-сервер определить не удалось",
-            "Ни активный опрос, ни текущая аренда адреса не дали DHCP-сервера "
-            "(возможно, у прибора статический IP или запрос отфильтрован).",
-            "Если устройства получают адреса автоматически — повторите проверку.")
+            None, "info", "MITM",
+            tr("DHCP-сервер определить не удалось", "Could not determine the DHCP server"),
+            tr("Ни активный опрос, ни текущая аренда адреса не дали DHCP-сервера "
+               "(возможно, у прибора статический IP или запрос отфильтрован).",
+               "Neither the active probe nor the current lease revealed a DHCP server "
+               "(the device may have a static IP, or the request was filtered)."),
+            tr("Если устройства получают адреса автоматически — повторите проверку.",
+               "If devices get addresses automatically, run the check again."))
         return 1
     rogue = sorted(x for x in all_servers if x != gw)
     if rogue:
-        via = f" (ваш адрес выдал {lease})" if lease and lease != gw else ""
+        via = tr(f" (ваш адрес выдал {lease})", f" (your address was leased by {lease})") \
+            if lease and lease != gw else ""
         db.add_finding(
-            None, "high", "MITM", "Обнаружен посторонний DHCP-сервер",
-            f"Адреса в сети раздаёт не только шлюз {gw}, но и: {', '.join(rogue)}"
-            f"{via}. Чужой DHCP-сервер может подсунуть устройствам свой шлюз и "
-            "DNS и завернуть весь трафик через себя (MITM).",
-            "Найдите и отключите постороннее устройство; на управляемом "
-            "коммутаторе включите DHCP-snooping; смените пароль Wi-Fi.")
+            None, "high", "MITM",
+            tr("Обнаружен посторонний DHCP-сервер", "Rogue DHCP server detected"),
+            tr(f"Адреса в сети раздаёт не только шлюз {gw}, но и: {', '.join(rogue)}"
+               f"{via}. Чужой DHCP-сервер может подсунуть устройствам свой шлюз и "
+               "DNS и завернуть весь трафик через себя (MITM).",
+               f"Addresses on the network are handed out not only by gateway {gw}, but "
+               f"also by: {', '.join(rogue)}{via}. A rogue DHCP server can push its own "
+               "gateway and DNS to devices and route all traffic through itself (MITM)."),
+            tr("Найдите и отключите постороннее устройство; на управляемом "
+               "коммутаторе включите DHCP-snooping; смените пароль Wi-Fi.",
+               "Find and disconnect the foreign device; enable DHCP snooping on a "
+               "managed switch; change the Wi-Fi password."))
         return 1
-    how = "опрос сети и текущая аренда" if servers else "текущая аренда адреса"
+    how = tr("опрос сети и текущая аренда", "network probe and current lease") if servers \
+        else tr("текущая аренда адреса", "current address lease")
     db.add_finding(
-        None, "info", "MITM", "Посторонних DHCP-серверов не найдено",
-        f"Адреса раздаёт только ваш шлюз {gw} ({how}) — лишних DHCP-серверов "
-        "не видно.",
-        "Действий не требуется.")
+        None, "info", "MITM",
+        tr("Посторонних DHCP-серверов не найдено", "No rogue DHCP servers found"),
+        tr(f"Адреса раздаёт только ваш шлюз {gw} ({how}) — лишних DHCP-серверов "
+           "не видно.",
+           f"Only your gateway {gw} hands out addresses ({how}) — no extra DHCP "
+           "servers visible."),
+        tr("Действий не требуется.", "No action needed."))
     return 1
 
 
@@ -387,12 +441,17 @@ def _mitm_dns(jid: str) -> int:
     for srv in servers:
         if _is_private(srv) and srv != gw and not srv.startswith("127."):
             db.add_finding(
-                None, "medium", "MITM", "DNS-сервер — не ваш шлюз",
-                f"Прибор получает DNS-сервер {srv} внутри локальной сети, и это "
-                f"не шлюз {gw}. Посторонний DNS может незаметно подменять адреса "
-                "сайтов.",
-                "Проверьте, кто раздаёт этот DNS; верните DNS на роутер или "
-                "доверенный публичный сервис.")
+                None, "medium", "MITM",
+                tr("DNS-сервер — не ваш шлюз", "DNS server isn't your gateway"),
+                tr(f"Прибор получает DNS-сервер {srv} внутри локальной сети, и это "
+                   f"не шлюз {gw}. Посторонний DNS может незаметно подменять адреса "
+                   "сайтов.",
+                   f"The device gets DNS server {srv} inside the LAN, and it isn't "
+                   f"the gateway {gw}. A foreign DNS can silently spoof site addresses."),
+                tr("Проверьте, кто раздаёт этот DNS; верните DNS на роутер или "
+                   "доверенный публичный сервис.",
+                   "Check who hands out this DNS; point DNS back to the router or a "
+                   "trusted public service."))
             added += 1
 
     # 2) тест перехвата — публичный домен не должен разрешаться в LAN/loopback IP
@@ -409,20 +468,29 @@ def _mitm_dns(jid: str) -> int:
                 break
     if bad:
         db.add_finding(
-            None, "high", "MITM", "Похоже на подмену DNS",
-            "Публичные домены указывают на локальные адреса: " + "; ".join(bad)
-            + ". Так выглядит перехват DNS — трафик к сайтам заворачивается на "
-            "устройство в вашей сети.",
-            "Проверьте настройки DNS на роутере и устройствах; смените пароли "
-            "роутера и Wi-Fi; при необходимости сбросьте роутер к заводским.")
+            None, "high", "MITM",
+            tr("Похоже на подмену DNS", "Looks like DNS tampering"),
+            tr("Публичные домены указывают на локальные адреса: " + "; ".join(bad)
+               + ". Так выглядит перехват DNS — трафик к сайтам заворачивается на "
+               "устройство в вашей сети.",
+               "Public domains resolve to local addresses: " + "; ".join(bad)
+               + ". This is what DNS hijacking looks like — traffic to sites is "
+               "redirected to a device on your network."),
+            tr("Проверьте настройки DNS на роутере и устройствах; смените пароли "
+               "роутера и Wi-Fi; при необходимости сбросьте роутер к заводским.",
+               "Check DNS settings on the router and devices; change the router and "
+               "Wi-Fi passwords; reset the router to factory defaults if needed."))
         added += 1
     elif not added:
-        shown = ", ".join(servers) if servers else "неизвестны"
+        shown = ", ".join(servers) if servers else tr("неизвестны", "unknown")
         db.add_finding(
-            None, "info", "MITM", "DNS в порядке",
-            f"Используемые DNS-серверы: {shown}. Публичные домены разрешаются в "
-            "нормальные внешние адреса — подмены DNS не видно.",
-            "Действий не требуется.")
+            None, "info", "MITM",
+            tr("DNS в порядке", "DNS is fine"),
+            tr(f"Используемые DNS-серверы: {shown}. Публичные домены разрешаются в "
+               "нормальные внешние адреса — подмены DNS не видно.",
+               f"DNS servers in use: {shown}. Public domains resolve to normal "
+               "external addresses — no DNS tampering visible."),
+            tr("Действий не требуется.", "No action needed."))
         added += 1
     return added
 
@@ -490,9 +558,12 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
     n = 0
     if not servers:
         db.add_finding(
-            None, "info", "DNS", "DNS-серверы не определены",
-            "В /etc/resolv.conf нет ни одного nameserver.",
-            "Проверьте сетевые настройки прибора.")
+            None, "info", "DNS",
+            tr("DNS-серверы не определены", "No DNS servers found"),
+            tr("В /etc/resolv.conf нет ни одного nameserver.",
+               "There is no nameserver in /etc/resolv.conf."),
+            tr("Проверьте сетевые настройки прибора.",
+               "Check the device's network settings."))
         _set(jid, summary="DNS-серверы не определены")
         return 1
 
@@ -502,17 +573,25 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
     for s in external:
         if s in _TRUSTED_DNS:
             db.add_finding(
-                s, "info", "DNS", f"Публичный DNS: {_TRUSTED_DNS[s]}",
-                f"Сеть использует известный публичный DNS {s} ({_TRUSTED_DNS[s]}).",
-                "Если вы настраивали его сами — всё в порядке.")
+                s, "info", "DNS",
+                tr(f"Публичный DNS: {_TRUSTED_DNS[s]}", f"Public DNS: {_TRUSTED_DNS[s]}"),
+                tr(f"Сеть использует известный публичный DNS {s} ({_TRUSTED_DNS[s]}).",
+                   f"The network uses a known public DNS {s} ({_TRUSTED_DNS[s]})."),
+                tr("Если вы настраивали его сами — всё в порядке.",
+                   "If you set it up yourself, all is well."))
         else:
             db.add_finding(
-                s, "low", "DNS", "DNS направлен на неизвестный сервер",
-                f"Запросы имён идут на внешний DNS {s}, который не входит в список "
-                "известных публичных сервисов. Если вы его не настраивали — это "
-                "может быть перенаправление DNS.",
-                "Убедитесь, что этот DNS задали вы (на роутере или устройстве). "
-                "Иначе верните DNS на роутер или доверенный сервис.")
+                s, "low", "DNS",
+                tr("DNS направлен на неизвестный сервер", "DNS points to an unknown server"),
+                tr(f"Запросы имён идут на внешний DNS {s}, который не входит в список "
+                   "известных публичных сервисов. Если вы его не настраивали — это "
+                   "может быть перенаправление DNS.",
+                   f"Name queries go to an external DNS {s}, which isn't among the known "
+                   "public services. If you didn't set it up, this may be DNS redirection."),
+                tr("Убедитесь, что этот DNS задали вы (на роутере или устройстве). "
+                   "Иначе верните DNS на роутер или доверенный сервис.",
+                   "Make sure you set this DNS (on the router or device). Otherwise "
+                   "point DNS back to the router or a trusted service."))
         n += 1
 
     # выбираем резолвер для проверки (предпочтительно не loopback)
@@ -523,39 +602,60 @@ def _dns_scan(jid: str, target: str | None = None) -> int:
     rcode, _an = _dns_query(primary, "dnssec-failed.org")
     if rcode == 0:
         db.add_finding(
-            primary, "low", "DNS", "DNSSEC не проверяется",
-            f"Резолвер {primary} выдал ответ для заведомо «сломанного» по подписи "
-            "домена dnssec-failed.org — значит, он не проверяет подписи DNSSEC и "
-            "не отсекает поддельные ответы.",
-            "Используйте резолвер с проверкой DNSSEC (например, 1.1.1.1 или "
-            "9.9.9.9) или включите DNSSEC на роутере.")
+            primary, "low", "DNS",
+            tr("DNSSEC не проверяется", "DNSSEC is not validated"),
+            tr(f"Резолвер {primary} выдал ответ для заведомо «сломанного» по подписи "
+               "домена dnssec-failed.org — значит, он не проверяет подписи DNSSEC и "
+               "не отсекает поддельные ответы.",
+               f"Resolver {primary} returned an answer for the deliberately "
+               "signature-broken domain dnssec-failed.org — so it doesn't validate "
+               "DNSSEC signatures and won't filter out forged answers."),
+            tr("Используйте резолвер с проверкой DNSSEC (например, 1.1.1.1 или "
+               "9.9.9.9) или включите DNSSEC на роутере.",
+               "Use a resolver that validates DNSSEC (e.g. 1.1.1.1 or 9.9.9.9) or "
+               "enable DNSSEC on the router."))
         n += 1
     elif rcode == 2:
         db.add_finding(
-            primary, "info", "DNS", "DNSSEC проверяется — хорошо",
-            f"Резолвер {primary} отклонил домен с неверной подписью "
-            "(dnssec-failed.org) — проверка DNSSEC работает.",
-            "Действий не требуется.")
+            primary, "info", "DNS",
+            tr("DNSSEC проверяется — хорошо", "DNSSEC is validated — good"),
+            tr(f"Резолвер {primary} отклонил домен с неверной подписью "
+               "(dnssec-failed.org) — проверка DNSSEC работает.",
+               f"Resolver {primary} rejected a domain with an invalid signature "
+               "(dnssec-failed.org) — DNSSEC validation works."),
+            tr("Действий не требуется.", "No action needed."))
         n += 1
 
     _check_cancel()
     _set(jid, step="Проверка шифрования DNS…", progress=85)
     if _dot_available(primary):
         db.add_finding(
-            primary, "info", "DNS", "Доступно шифрование DNS (DoT)",
-            f"Резолвер {primary} принимает DNS-over-TLS (порт 853) — запросы "
-            "можно отправлять в зашифрованном виде.",
-            "Включите DoT/DoH в настройках роутера или устройств, чтобы запросы "
-            "имён не были видны в сети и провайдеру.")
+            primary, "info", "DNS",
+            tr("Доступно шифрование DNS (DoT)", "DNS encryption available (DoT)"),
+            tr(f"Резолвер {primary} принимает DNS-over-TLS (порт 853) — запросы "
+               "можно отправлять в зашифрованном виде.",
+               f"Resolver {primary} accepts DNS-over-TLS (port 853) — queries can be "
+               "sent encrypted."),
+            tr("Включите DoT/DoH в настройках роутера или устройств, чтобы запросы "
+               "имён не были видны в сети и провайдеру.",
+               "Enable DoT/DoH in the router or device settings so name queries aren't "
+               "visible on the network or to the provider."))
     else:
         db.add_finding(
-            primary, "info", "DNS", "Шифрование DNS не подтверждено",
-            f"Резолвер {primary} не ответил на DNS-over-TLS (порт 853): либо он "
-            "не поддерживает шифрование, либо порт 853 закрыт в вашей сети. "
-            "Если шифрования нет, обычные DNS-запросы видны на пути трафика и "
-            "провайдеру.",
-            "Рассмотрите публичный резолвер с DoT/DoH (1.1.1.1, 9.9.9.9) и "
-            "включите шифрование DNS на роутере или устройствах.")
+            primary, "info", "DNS",
+            tr("Шифрование DNS не подтверждено", "DNS encryption not confirmed"),
+            tr(f"Резолвер {primary} не ответил на DNS-over-TLS (порт 853): либо он "
+               "не поддерживает шифрование, либо порт 853 закрыт в вашей сети. "
+               "Если шифрования нет, обычные DNS-запросы видны на пути трафика и "
+               "провайдеру.",
+               f"Resolver {primary} didn't answer DNS-over-TLS (port 853): either it "
+               "doesn't support encryption, or port 853 is blocked on your network. "
+               "Without encryption, plain DNS queries are visible along the traffic "
+               "path and to the provider."),
+            tr("Рассмотрите публичный резолвер с DoT/DoH (1.1.1.1, 9.9.9.9) и "
+               "включите шифрование DNS на роутере или устройствах.",
+               "Consider a public resolver with DoT/DoH (1.1.1.1, 9.9.9.9) and enable "
+               "DNS encryption on the router or devices."))
     n += 1
 
     _set(jid, summary=f"DNS: проверок {n}")

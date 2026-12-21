@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 from .. import db, hw, log, netinfo, oui
+from ..i18n import tr
 from ._core import PING, _Cancelled, _check_cancel, _set
 
 # ---- скорость / качество интернета ---------------------------------------------
@@ -168,21 +169,25 @@ def _speed_scan(jid: str, target: str | None = None) -> int:
 
     parts = []
     if dl:
-        parts.append(f"загрузка {dl:.1f} Мбит/с")
+        parts.append(tr(f"загрузка {dl:.1f} Мбит/с", f"download {dl:.1f} Mbps"))
     if ul:
-        parts.append(f"отдача {ul:.1f} Мбит/с")
+        parts.append(tr(f"отдача {ul:.1f} Мбит/с", f"upload {ul:.1f} Mbps"))
     if lat.get("avg") is not None:
-        parts.append(f"пинг {lat['avg']:.0f} мс")
-    summary = ", ".join(parts) if parts else "нет данных"
+        parts.append(tr(f"пинг {lat['avg']:.0f} мс", f"ping {lat['avg']:.0f} ms"))
+    summary = ", ".join(parts) if parts else tr("нет данных", "no data")
     _set(jid, summary=f"Скорость: {summary}")
 
     n = 0
     if not dl and not ul and lat.get("avg") is None:
         db.add_finding(
-            None, "info", "Скорость", "Нет доступа к интернету",
-            "Не удалось измерить скорость: интернет недоступен или тест-сервер "
-            "не отвечает.",
-            "Проверьте, есть ли у прибора выход в интернет.")
+            None, "info", "Скорость",
+            tr("Нет доступа к интернету", "No internet access"),
+            tr("Не удалось измерить скорость: интернет недоступен или тест-сервер "
+               "не отвечает.",
+               "Couldn't measure speed: the internet is unavailable or the test "
+               "server isn't responding."),
+            tr("Проверьте, есть ли у прибора выход в интернет.",
+               "Check whether the device has internet access."))
         return 1
 
     # Сохраняем структурированные числа, чтобы страница скорости рисовала датчики/полосы и
@@ -198,34 +203,47 @@ def _speed_scan(jid: str, target: str | None = None) -> int:
 
     extra = ""
     if lat.get("jitter") is not None:
-        extra += f" Джиттер {lat['jitter']:.0f} мс."
+        extra += tr(f" Джиттер {lat['jitter']:.0f} мс.", f" Jitter {lat['jitter']:.0f} ms.")
     if lat.get("loss") is not None:
-        extra += f" Потери пакетов {lat['loss']:.0f}%."
+        extra += tr(f" Потери пакетов {lat['loss']:.0f}%.", f" Packet loss {lat['loss']:.0f}%.")
     db.add_finding(
-        None, "info", "Скорость", "Скорость интернета",
-        f"Измерено: {summary}.{extra} Тест выполнялся до внешнего сервера "
-        "Cloudflare. Это справочная оценка качества канала, а не проблема "
-        "безопасности.",
-        "Запускайте по необходимости — модуль использует реальный трафик и не "
-        "входит в общий/плановый анализ.")
+        None, "info", "Скорость",
+        tr("Скорость интернета", "Internet speed"),
+        tr(f"Измерено: {summary}.{extra} Тест выполнялся до внешнего сервера "
+           "Cloudflare. Это справочная оценка качества канала, а не проблема "
+           "безопасности.",
+           f"Measured: {summary}.{extra} The test ran against the external Cloudflare "
+           "server. This is a reference estimate of link quality, not a security issue."),
+        tr("Запускайте по необходимости — модуль использует реальный трафик и не "
+           "входит в общий/плановый анализ.",
+           "Run as needed — the module uses real traffic and isn't part of the "
+           "general/scheduled analysis."))
     n += 1
 
     loss = lat.get("loss") or 0
     avg = lat.get("avg")
     if loss >= 2:
         db.add_finding(
-            None, "info", "Скорость", "Потери пакетов до интернета",
-            f"При пинге до {lat['host']} потеряно {loss:.0f}% пакетов — канал "
-            "нестабилен (возможны обрывы в звонках и играх).",
-            "Проверьте Wi-Fi/кабель и загрузку канала; при повторении — "
-            "обратитесь к провайдеру.")
+            None, "info", "Скорость",
+            tr("Потери пакетов до интернета", "Packet loss to the internet"),
+            tr(f"При пинге до {lat['host']} потеряно {loss:.0f}% пакетов — канал "
+               "нестабилен (возможны обрывы в звонках и играх).",
+               f"Pinging {lat['host']} lost {loss:.0f}% of packets — the link is "
+               "unstable (calls and games may drop)."),
+            tr("Проверьте Wi-Fi/кабель и загрузку канала; при повторении — "
+               "обратитесь к провайдеру.",
+               "Check Wi-Fi/cable and link load; if it recurs, contact your provider."))
         n += 1
     elif avg is not None and avg >= 100:
         db.add_finding(
-            None, "info", "Скорость", "Высокая задержка до интернета",
-            f"Средний пинг до {lat['host']} — {avg:.0f} мс.",
-            "Высокий пинг заметен в играх и видеозвонках; часто связан с Wi-Fi "
-            "или перегрузкой канала.")
+            None, "info", "Скорость",
+            tr("Высокая задержка до интернета", "High latency to the internet"),
+            tr(f"Средний пинг до {lat['host']} — {avg:.0f} мс.",
+               f"Average ping to {lat['host']} is {avg:.0f} ms."),
+            tr("Высокий пинг заметен в играх и видеозвонках; часто связан с Wi-Fi "
+               "или перегрузкой канала.",
+               "High ping is noticeable in games and video calls; often related to "
+               "Wi-Fi or a congested link."))
         n += 1
     return n
 

@@ -49,6 +49,10 @@ const I = {
    t(s) -> EN-перевод при lang==="en", иначе сама русская строка.
    Новый модуль добавляет свои строки сюда (один словарь) + оборачивает их в t(). */
 const I18N_EN = {
+  "Сменить язык": "Change language",
+  "Результаты поиска записаны на текущем языке и будут сброшены. Запустите сканирование заново после смены языка.":
+    "Scan results are stored in the current language and will be reset. Run a new scan after changing the language.",
+  "Сбросить и сменить": "Reset and switch",
   // модули (плитки)
   "Устройства": "Devices", "Кто в сети": "Who's online",
   "Порты и сервисы": "Ports & services", "Какие порты открыты": "Which ports are open",
@@ -1033,20 +1037,38 @@ async function testNotify() {
 // Переключение языка из настроек: сохранить, обновить всё без перезагрузки.
 async function setLang(lang) {
   if (lang === state.lang) return;
+  // Находки пишутся в БД на языке интерфейса (перевод при сканировании), поэтому
+  // смена языка оставила бы старые находки на прежнем языке — сбрасываем их.
+  if (state.findings.length) {
+    confirmRun(
+      t("Сменить язык"),
+      t("Результаты поиска записаны на текущем языке и будут сброшены. Запустите сканирование заново после смены языка."),
+      () => applyLang(lang, true),
+      t("Сбросить и сменить"));
+    return;
+  }
+  applyLang(lang, false);
+}
+
+async function applyLang(lang, resetFindings) {
   const cur = collectSettings();           // сохранить несохранённые правки формы
   cur.lang = lang;
   state.lang = lang;
   state.settings = { ...state.settings, ...cur };
   document.documentElement.lang = lang;
-  renderTabs();
-  show("settings");                        // перерисовать настройки на новом языке
-  setStatus(); renderBattery(); renderHealth();
   try {
     await api("/api/settings", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cur),
     });
+    if (resetFindings) {
+      await api("/api/findings/clear", { method: "POST" });  // без категории — все
+      await refreshData();
+    }
   } catch { /* язык всё равно применён в интерфейсе */ }
+  renderTabs();
+  show("settings");                        // перерисовать настройки на новом языке
+  setStatus(); renderBattery(); renderHealth();
 }
 
 function editDevice(ip) {
