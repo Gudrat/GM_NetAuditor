@@ -1,5 +1,9 @@
 <!-- Автор: Гудрат Мехдиев · Версия проекта: см. app/__init__.py -->
 
+<p align="right">
+  <b>Русский</b> · <a href="README.en.md">English</a>
+</p>
+
 <p align="center">
   <img src="docs/header.png" alt="GM NetAuditor" width="100%">
 </p>
