@@ -232,8 +232,8 @@ const I18N_EN = {
   // клавиатура
   "пробел": "space",
   // PIN
-  "Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):":
-    "Enter the PIN to access NetAuditor (shown on the device screen, Device tab):",
+  "Введите PIN для доступа к GM NetAuditor (показан на экране прибора, вкладка «Прибор»):":
+    "Enter the PIN to access GM NetAuditor (shown on the device screen, Device tab):",
   // статус-строка
   "нет связи с прибором": "no connection to device", "сканирование…": "scanning…",
   "нет подключения к сети": "no network connection", "запуск сетевых функций…": "starting network…",
@@ -306,7 +306,7 @@ function ensureAuth() {
   if (_authInFlight) return _authInFlight;
   _authInFlight = (async () => {
     for (;;) {
-      const pin = window.prompt("Введите PIN для доступа к NetAuditor (показан на экране прибора, вкладка «Прибор»):");
+      const pin = window.prompt(t("Введите PIN для доступа к GM NetAuditor (показан на экране прибора, вкладка «Прибор»):"));
       if (pin === null) throw new Error("auth cancelled");
       const r = await fetch("/api/auth", {
         method: "POST", headers: { "Content-Type": "application/json" },

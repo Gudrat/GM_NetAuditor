@@ -214,12 +214,12 @@ class Handler(BaseHTTPRequestHandler):
             s = db.get_settings()
             sample = [{
                 "severity": "medium", "ip": netinfo.get_lan_ip(),
-                "title": i18n.tr("Тестовое уведомление NetAuditor", "NetAuditor test notification"),
+                "title": i18n.tr("Тестовое уведомление GM NetAuditor", "GM NetAuditor test notification"),
                 "detail": i18n.tr("Если вы это видите — канал уведомлений настроен верно.",
                                   "If you see this, the notification channel is set up correctly."),
             }]
-            ok, err = notify.notify(s, i18n.tr("NetAuditor: проверка уведомлений",
-                                               "NetAuditor: notification test"), sample)
+            ok, err = notify.notify(s, i18n.tr("GM NetAuditor: проверка уведомлений",
+                                               "GM NetAuditor: notification test"), sample)
             self._send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
         if path == "/api/logs/clear":

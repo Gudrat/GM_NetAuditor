@@ -89,5 +89,5 @@ def _tick() -> None:
         return
     findings = db.findings_since(now, s.get("notify_min_sev") or "medium")
     if findings:                           # есть новые находки нужной важности — шлём уведомление
-        notify.notify(s, tr("NetAuditor: обнаружены события в сети",
-                            "NetAuditor: network events detected"), findings)
+        notify.notify(s, tr("GM NetAuditor: обнаружены события в сети",
+                            "GM NetAuditor: network events detected"), findings)

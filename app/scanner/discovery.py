@@ -481,7 +481,7 @@ def _mark_self() -> None:
         return
     db.set_host_meta(ip, known=1, dtype="self")
     if not cur.get("name"):
-        db.set_host_meta(ip, name="NetAuditor (этот прибор)")
+        db.set_host_meta(ip, name="GM NetAuditor (этот прибор)")
 
 
 # ---- классификация устройств --------------------------------------------------

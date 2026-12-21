@@ -1,7 +1,7 @@
 <!-- Автор: Гудрат Мехдиев · Версия проекта: см. app/__init__.py -->
 
 <p align="center">
-  <img src="docs/header.png" alt="NetAuditor" width="100%">
+  <img src="docs/header.png" alt="GM NetAuditor" width="100%">
 </p>
 
 <h1 align="center">GM NetAuditor</h1>
@@ -198,7 +198,7 @@ Raspberry Pi OS. В «Настройках» → «Подключение к Wi-
 | **Buzzer** | Активный, `GPIO18` |
 
 <p align="center">
-  <img src="docs/shematic.png" alt="Схема подключения NetAuditor: Raspberry Pi Zero 2 W, DC-DC step-up, активный buzzer, USB, датчик заряда MAX17043, зарядник" width="100%">
+  <img src="docs/shematic.png" alt="Схема подключения GM NetAuditor: Raspberry Pi Zero 2 W, DC-DC step-up, активный buzzer, USB, датчик заряда MAX17043, зарядник" width="100%">
 </p>
 
 ---
