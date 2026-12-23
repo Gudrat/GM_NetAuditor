@@ -61,11 +61,16 @@ _SCAN_LIMITS = ["-T4", "--max-retries", "1", "--host-timeout", "90s"]
 
 def _nmap_services(ip: str) -> list[dict]:
     # -sV с низкой интенсивностью версий: несколько проб, не полный набор.
-    xml = _nmap(["-sV", "--version-intensity", "2", "--top-ports", "100",
-                 *_SCAN_LIMITS, "-oX", "-", ip])
+    # -O (определение ОС) - опционально по настройке: точнее, но на каждый хост
+    # уходит заметно больше времени (калибровка таймингов + доп. зонды), поэтому по умолчанию выключено.
+    args = ["-sV", "--version-intensity", "2", "--top-ports", "100"]
+    if db.get_settings().get("nmap_os_detect"):
+        args.append("-O")
+    xml = _nmap([*args, *_SCAN_LIMITS, "-oX", "-", ip])
     out = []
     for host in _parse_hosts(xml):
         out.extend(host.get("services", []))
+        db.set_host_os(ip, host.get("os"))
     return out
 
 

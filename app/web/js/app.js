@@ -144,11 +144,16 @@ const I18N_EN = {
     "Load limits matched to the device's power. Lower = lighter and gentler on weak hardware, but slower. 0 = no limit (nmap default).",
   "Макс. параллелизм (одновременные пробы)": "Max parallelism (concurrent probes)",
   "Макс. повторов зонда": "Max probe retries", "Таймаут на хост, сек (0 — без)": "Per-host timeout, s (0 = none)",
+  "Определение ОС": "OS detection",
+  "nmap -O: точнее тип устройства, но заметно дольше на каждый хост (доп. зонды и калибровка таймингов). По умолчанию выключено.":
+    "nmap -O: a more accurate device type, but noticeably slower per host (extra probes and timing calibration). Off by default.",
   "Сохранить": "Save", "Калибровка экрана": "Screen calibration",
   "Нужна один раз — если касание промахивается мимо точки. Запуск только по нажатию на иконку, чтобы не задеть случайно при сохранении настроек.":
     "Needed once — if touch misses the spot. Starts only by tapping the icon, so it isn't triggered by accident when saving settings.",
   "Запустить калибровку экрана": "Start screen calibration",
   "Калибровка тача": "Touch calibration", "5 точек · нажмите на иконку": "5 points · tap the icon",
+  "Экран перейдёт в режим калибровки: 5 точек касания. Продолжить?": "The screen will enter calibration mode: 5 touch points. Continue?",
+  "Начать": "Start", "Выбрать сеть Wi-Fi": "Choose a Wi-Fi network",
   "Язык": "Language", "Язык интерфейса": "Interface language",
   // сохранение/тест
   "Сохранено.": "Saved.", "Ошибка сохранения.": "Save failed.",
@@ -325,8 +330,7 @@ function installTapGuard() {
   // и клик отменялся без повтора - касание выглядело как «не сработавшее». Реальная
   // прокрутка списка - это десятки пикселей, так что порог можно смело поднять.
   const TH = 28;             // пикселей движения пальца, считающихся прокруткой
-  const SCROLL_GRACE = 350;  // мс: игнорируем клики сразу после прокрутки
-  let sx = 0, sy = 0, moved = false, lastScroll = 0;
+  let sx = 0, sy = 0, moved = false;
 
   const start = (x, y) => { sx = x; sy = y; moved = false; };
   const track = (x, y) => { if (Math.abs(x - sx) > TH || Math.abs(y - sy) > TH) moved = true; };
@@ -335,11 +339,14 @@ function installTapGuard() {
   document.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (t) track(t.clientX, t.clientY); }, true);
   document.addEventListener("pointerdown", (e) => start(e.clientX, e.clientY), true);
   document.addEventListener("pointermove", (e) => { if (e.pressure > 0 || e.buttons) track(e.clientX, e.clientY); }, true);
-  document.addEventListener("scroll", () => { lastScroll = Date.now(); }, true);
+  // Раньше здесь была ещё и 350мс "пауза" после любой прокрутки (на случай, если жест
+  // закончится прямо на большой кнопке). Все кликабельные места теперь - маленькие
+  // иконки (.scan-hit/.row-hit/.switch-tap), а не целые строки/кнопки, так что шанс
+  // случайно попасть по ним прокруткой исчезающе мал - задержка того не стоит.
 
   // Фаза перехвата + stopPropagation: клик не доходит до кнопки.
   document.addEventListener("click", (e) => {
-    if (moved || Date.now() - lastScroll < SCROLL_GRACE) { e.stopPropagation(); e.preventDefault(); }
+    if (moved) { e.stopPropagation(); e.preventDefault(); }
     moved = false;
   }, true);
 }
@@ -807,7 +814,7 @@ function viewDevices() {
       <span class="lead">${I.devices}<span class="odot ${online ? "on" : "off"}"></span></span>
       <div class="body">
         <div class="l1">${esc(title)}${dt ? `<span class="dtype">${esc(dt)}</span>` : ""}${(!isSelf && h.known) ? `<span class="kbadge">${t("своё")}</span>` : ""}</div>
-        <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
+        <div class="l2">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}${h.os_guess ? " · " + esc(h.os_guess) : ""}</div>
       </div>
       <button class="dev-edit" data-edit="${esc(h.ip)}" aria-label="${esc(t("Изменить"))}">${I.pencil}</button>
     </div>`;
@@ -877,17 +884,20 @@ function viewSettings() {
     <div class="set-section">
       <div class="set-head">${I.wifi}<span>${t("Подключение к Wi-Fi")}</span></div>
       <div class="hint">${wline}</div>
-      <button class="hero" id="wifiOpen" style="margin-top:4px"><span class="ic">${I.wifi}</span><span>${t("Выбрать сеть")}<span class="sub">${t("подключить прибор к Wi-Fi")}</span></span></button>
+      <div class="hero hero-iconclick" id="wifiBtn" style="margin-top:4px">
+        <span class="ic scan-hit" id="wifiIcon" role="button" tabindex="0" aria-label="${esc(t("Выбрать сеть Wi-Fi"))}">${I.wifi}</span>
+        <span>${t("Выбрать сеть")}<span class="sub">${t("подключить прибор к Wi-Fi")} · ${t("нажмите на иконку")}</span></span>
+      </div>
     </div>
 
     <div class="set-section">
       <div class="set-head">${I.radar}<span>${t("Автосканирование")}</span></div>
-      <label class="switch-row"><span>${t("Включить по расписанию")}</span><input type="checkbox" id="schedEnabled" ${s.sched_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="switch-row"><span>${t("Включить по расписанию")}</span><label class="switch-tap"><input type="checkbox" id="schedEnabled" ${s.sched_enabled ? "checked" : ""}><span class="switch"></span></label></div>
       <div class="field"><label>${t("Интервал")}</label><select id="schedInterval">
         ${iv(30, t("30 минут"))}${iv(60, t("1 час"))}${iv(180, t("3 часа"))}${iv(360, t("6 часов"))}${iv(720, t("12 часов"))}${iv(1440, t("24 часа"))}
       </select></div>
       <div class="hint">${t("По расписанию выполняется лёгкая проверка изменений (новые хосты/порты). Полный аудит, уязвимости и пароли запускаются только вручную.")}</div>
-      <label class="switch-row"><span>${t("Оповещать о неизвестных устройствах")}</span><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label>
+      <div class="switch-row"><span>${t("Оповещать о неизвестных устройствах")}</span><label class="switch-tap"><input type="checkbox" id="alertUnknown" ${s.alert_unknown ? "checked" : ""}><span class="switch"></span></label></div>
       <div class="hint">${t("Поднимает находку, когда в сети есть устройства, не отмеченные как «свои». Сначала пометьте свои устройства на вкладке «Устройства».")}</div>
       <div class="field"><label>${t("Доп. подсети (через запятую)")}</label><input type="text" id="scanSubnets" value="${esc(s.scan_subnets || "")}" placeholder="10.0.0.0/24, 192.168.1.0/24"></div>
       <div class="hint">${t("Кроме локальной сети прибор также обойдёт эти подсети при обзоре, полном скане и проверке изменений (для офисов с несколькими сетями/VLAN).")}</div>
@@ -895,7 +905,7 @@ function viewSettings() {
 
     <div class="set-section">
       <div class="set-head">${I.alert}<span>${t("Уведомления")}</span></div>
-      <label class="switch-row"><span>${t("Присылать уведомления")}</span><input type="checkbox" id="notifyEnabled" ${s.notify_enabled ? "checked" : ""}><span class="switch"></span></label>
+      <div class="switch-row"><span>${t("Присылать уведомления")}</span><label class="switch-tap"><input type="checkbox" id="notifyEnabled" ${s.notify_enabled ? "checked" : ""}><span class="switch"></span></label></div>
       <div class="field"><label>${t("Канал")}</label><select id="notifyChannel">
         ${opt("notify_channel", "telegram", t("Telegram-бот"))}${opt("notify_channel", "webhook", t("Вебхук (URL)"))}
       </select></div>
@@ -924,9 +934,9 @@ function viewSettings() {
     <div class="set-section">
       <div class="set-head">${I.volume}<span>${t("Звук")}</span></div>
       <div class="hint">${t("Активный buzzer на приборе (GPIO18). Каждый сигнал — свой ритм, чтобы отличать на слух.")}</div>
-      <label class="switch-row"><span>${t("Звук при нажатии")}</span><input type="checkbox" id="soundClick" ${s.sound_click ? "checked" : ""}><span class="switch"></span></label>
-      <label class="switch-row"><span>${t("Звук о завершении сканирования")}</span><input type="checkbox" id="soundDone" ${s.sound_done ? "checked" : ""}><span class="switch"></span></label>
-      <label class="switch-row"><span>${t("Звук загрузки системы")}</span><input type="checkbox" id="soundBoot" ${s.sound_boot ? "checked" : ""}><span class="switch"></span></label>
+      <div class="switch-row"><span>${t("Звук при нажатии")}</span><label class="switch-tap"><input type="checkbox" id="soundClick" ${s.sound_click ? "checked" : ""}><span class="switch"></span></label></div>
+      <div class="switch-row"><span>${t("Звук о завершении сканирования")}</span><label class="switch-tap"><input type="checkbox" id="soundDone" ${s.sound_done ? "checked" : ""}><span class="switch"></span></label></div>
+      <div class="switch-row"><span>${t("Звук загрузки системы")}</span><label class="switch-tap"><input type="checkbox" id="soundBoot" ${s.sound_boot ? "checked" : ""}><span class="switch"></span></label></div>
     </div>
 
     <div class="set-section">
@@ -935,6 +945,8 @@ function viewSettings() {
       <div class="field"><label>${t("Макс. параллелизм (одновременные пробы)")}</label><input type="number" id="nmapParallelism" min="0" max="256" value="${esc(s.nmap_max_parallelism)}"></div>
       <div class="field"><label>${t("Макс. повторов зонда")}</label><input type="number" id="nmapRetries" min="0" max="10" value="${esc(s.nmap_max_retries)}"></div>
       <div class="field"><label>${t("Таймаут на хост, сек (0 — без)")}</label><input type="number" id="nmapHostTimeout" min="0" max="3600" value="${esc(s.nmap_host_timeout)}"></div>
+      <div class="switch-row"><span>${t("Определение ОС")}</span><label class="switch-tap"><input type="checkbox" id="nmapOsDetect" ${s.nmap_os_detect ? "checked" : ""}><span class="switch"></span></label></div>
+      <div class="hint">${t("nmap -O: точнее тип устройства, но заметно дольше на каждый хост (доп. зонды и калибровка таймингов). По умолчанию выключено.")}</div>
     </div>
 
     <div class="btn-row">
@@ -986,6 +998,7 @@ function collectSettings() {
     nmap_max_parallelism: parseInt(val("nmapParallelism"), 10) || 0,
     nmap_max_retries: parseInt(val("nmapRetries"), 10) || 0,
     nmap_host_timeout: parseInt(val("nmapHostTimeout"), 10) || 0,
+    nmap_os_detect: chk("nmapOsDetect"),
     sound_click: chk("soundClick"),
     sound_done: chk("soundDone"),
     sound_boot: chk("soundBoot"),
@@ -1088,7 +1101,7 @@ function editDevice(ip) {
     <div style="background:#141c2b;border:1px solid #2b3a57;border-radius:16px;max-width:460px;width:100%;padding:22px;display:flex;flex-direction:column;gap:14px">
       <div style="font-size:18px;font-weight:800;color:var(--sky)">${esc(h.name || h.hostname || h.ip)}</div>
       <div class="field"><label>${t("Имя устройства")}</label><input type="text" id="edName" value="${esc(h.name || "")}" placeholder="${esc(h.hostname || h.vendor || t("например, Телефон Ани"))}"></div>
-      <label class="switch-row"><span>${t("Это моё устройство (доверенное)")}</span><input type="checkbox" id="edKnown" ${h.known ? "checked" : ""}><span class="switch"></span></label>
+      <div class="switch-row"><span>${t("Это моё устройство (доверенное)")}</span><label class="switch-tap"><input type="checkbox" id="edKnown" ${h.known ? "checked" : ""}><span class="switch"></span></label></div>
       <div style="font-size:13px;color:var(--muted)">${esc(h.ip)}${h.mac ? " · " + esc(h.mac) : ""}${h.vendor ? " · " + esc(h.vendor) : ""}</div>
       <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:4px">
         <button class="hero" id="edCancel" style="width:auto;padding:12px 20px;background:#1b2536;box-shadow:none">${t("Отмена")}</button>
@@ -1582,8 +1595,11 @@ function wire() {
   }));
   const calibIcon = $("#calibIcon");
   if (calibIcon) {
-    calibIcon.addEventListener("click", startCalibration);
-    calibIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startCalibration(); } });
+    const askCalib = () => confirmRun(t("Калибровка тача"),
+      t("Экран перейдёт в режим калибровки: 5 точек касания. Продолжить?"),
+      startCalibration, t("Начать"));
+    calibIcon.addEventListener("click", askCalib);
+    calibIcon.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); askCalib(); } });
   }
 
   // элементы настроек (только на вкладке настроек)
@@ -1663,7 +1679,11 @@ function wire() {
   const lcl = $("#logClear"); if (lcl) lcl.addEventListener("click", clearLogs);
 
   // подключение Wi-Fi
-  const wo = $("#wifiOpen"); if (wo) wo.addEventListener("click", openWifiNet);
+  const wo = $("#wifiIcon");
+  if (wo) {
+    wo.addEventListener("click", openWifiNet);
+    wo.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openWifiNet(); } });
+  }
   const wb = $("#wifiBack"); if (wb) wb.addEventListener("click", () => show("settings"));
   const wr = $("#wifiRefresh"); if (wr) wr.addEventListener("click", () => { if (!state.wifi.loading) loadWifi(); });
   const cb = $("#chanBack"); if (cb) cb.addEventListener("click", () => show("dashboard"));

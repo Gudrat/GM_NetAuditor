@@ -216,9 +216,13 @@ def _parse_hosts(xml_text: str) -> list[dict]:
                     "product": svc.get("product") if svc is not None else None,
                     "version": svc.get("version") if svc is not None else None,
                 })
+        os_guess = None
+        osmatch = host.find("os/osmatch")   # первый — самый точный (nmap сортирует по accuracy)
+        if osmatch is not None:
+            os_guess = f"{osmatch.get('name')} ({osmatch.get('accuracy')}%)"
         if ip:
             hosts.append({"ip": ip, "mac": mac, "vendor": vendor,
-                          "hostname": hostname, "services": services})
+                          "hostname": hostname, "services": services, "os": os_guess})
     return hosts
 
 __all__ = ['IP', 'IW', 'NMAP', 'NMCLI', 'OPENSSL', 'PING', 'TCPDUMP', '_CUR', '_Cancelled', '_JLOCK', '_JOBS', '_PROCS', '_SBIN', '_cancelled', '_check_cancel', '_nmap', '_nmap_tuning', '_parse_hosts', '_scan_targets', '_self_ip', '_set', '_valid_target', 'active_job', 'any_running', 'get_job', 'request_stop']

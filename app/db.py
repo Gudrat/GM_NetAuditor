@@ -80,6 +80,7 @@ _HOST_COLS = [
     ("note", "TEXT"),            # свободная заметка пользователя
     ("known", "INTEGER DEFAULT 0"),   # 1 = пользователь пометил устройство как «своё»
     ("online", "INTEGER DEFAULT 1"),  # замечено в последнем обнаружении
+    ("os_guess", "TEXT"),             # догадка nmap -O об ОС (опционально, см. nmap_os_detect)
 ]
 
 
@@ -217,6 +218,13 @@ def set_host_meta(ip, name=None, known=None, note=None, dtype=None) -> None:
         return
     vals.append(ip)
     _write(f"UPDATE hosts SET {', '.join(sets)} WHERE ip=?", tuple(vals))
+
+
+def set_host_os(ip, os_guess) -> None:
+    """Сохранить догадку nmap -O об ОС хоста (None — скан её не дал, оставляем прежнюю)."""
+    if os_guess is None:
+        return
+    _write("UPDATE hosts SET os_guess=? WHERE ip=?", (os_guess, ip))
 
 
 def _ip_sort_key(ip: str):
@@ -462,6 +470,7 @@ _SETTINGS_DEFAULTS = {
     "nmap_max_parallelism": 24,       # потолок одновременных проб nmap (нагрузка на слабый прибор); 0 = по умолчанию nmap
     "nmap_max_retries": 2,            # число повторов зонда (по умолчанию nmap до 10 — долго и тяжело); 0 = по умолчанию
     "nmap_host_timeout": 0,           # предел времени на хост, сек; 0 = без ограничения
+    "nmap_os_detect": False,          # определение ОС (nmap -O): точнее, но заметно дольше на хост
     "pw_custom": [],                  # поддерживаемый пользователем список [{name,user,password}]
     "sound_click": False,             # тик зуммера при нажатии кнопки
     "sound_done": False,              # сигнал зуммера при завершении скана
